@@ -1332,6 +1332,8 @@ void Query_Statement::execute(Resource_Manager& rman)
         node_ids.invert = false;
         if (node_ids.ids.empty())
           node_answer_state = data_collected;
+        else if (exact_indices_pay_off< Uint32_Index, Node_Skeleton >(node_ids.ids, node_ranges, rman))
+          node_ranges.intersect(exact_ranges(get_indexes_< Uint32_Index, Node_Skeleton >(node_ids.ids, rman))).swap(node_ranges);
       }
       if ((type & QUERY_WAY) && way_answer_state < data_collected && way_ids.invert && way_ids.ids.empty()
           && !way_ranges.is_global()
@@ -1341,6 +1343,8 @@ void Query_Statement::execute(Resource_Manager& rman)
         way_ids.invert = false;
         if (way_ids.ids.empty())
           way_answer_state = data_collected;
+        else if (exact_indices_pay_off< Uint31_Index, Way_Skeleton >(way_ids.ids, way_ranges, rman))
+          way_ranges.intersect(exact_ranges(get_indexes_< Uint31_Index, Way_Skeleton >(way_ids.ids, rman))).swap(way_ranges);
       }
       if ((type & QUERY_RELATION) && relation_answer_state < data_collected && relation_ids.invert
           && relation_ids.ids.empty() && !rel_ranges.is_global()
@@ -1350,6 +1354,8 @@ void Query_Statement::execute(Resource_Manager& rman)
         relation_ids.invert = false;
         if (relation_ids.ids.empty())
           relation_answer_state = data_collected;
+        else if (exact_indices_pay_off< Uint31_Index, Relation_Skeleton >(relation_ids.ids, rel_ranges, rman))
+          rel_ranges.intersect(exact_ranges(get_indexes_< Uint31_Index, Relation_Skeleton >(relation_ids.ids, rman))).swap(rel_ranges);
       }
     }
 
