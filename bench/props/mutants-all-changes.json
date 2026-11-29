@@ -497,5 +497,13 @@
   "old": "if (member[11] == type && std::binary_search(ids.begin(), ids.end(), Uint64(*(const uint64*)member)))",
   "new": "if (member[8] == type && std::binary_search(ids.begin(), ids.end(), Uint64(*(const uint64*)member)))",
   "note": "reads the member type from the role's low byte instead of the type byte (used by rel(bn), rel(bw), rel(br))"
+ },
+ {
+  "commit": "e8e5a2a",
+  "subject": "way geometry: reuse the way geometry this query has already built",
+  "file": "src/overpass_api/data/relation_geometry_store.cc",
+  "old": "if (mit->type == Relation_Entry::WAY && way_geometry_cache->count(mit->ref32().val()))",
+  "new": "if (mit->type == Relation_Entry::WAY && !way_geometry_cache->count(mit->ref32().val()))",
+  "note": "skips loading the member ways whose geometry is not cached, so relations lose member geometry"
  }
 ]
