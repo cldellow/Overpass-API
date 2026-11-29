@@ -26,16 +26,12 @@
 
 
 /* Writes a coordinate with exactly the same characters as
-   out<<std::fixed<<std::setprecision(7)<<value, but without the general-purpose
-   floating-point formatting, which dominates the cost of large geometry outputs.
+   out<<std::fixed<<std::setprecision(7)<<value, without general floating-point formatting.
 
-   Fast path: scale by 1e7 and round. For |value| <= 1e9 the scaling error is far
-   below 1e-6, so unless the scaled value is within 1e-6 of a rounding tie, rounding
-   it gives the same digits as printf's correctly rounded "%.7f". Near ties, and for
-   large, infinite or NaN values, it falls back to snprintf("%.7f").
-
-   The stream is left in fixed notation with precision 7, as the original
-   manipulators did, so later output that relies on that state is unaffected. */
+   For |value| <= 360, value*1e7 is below 2^32, so its rounding error is at most 2^-22,
+   well under the 1e-6 distance from a tie that the fast path requires: rounding it gives
+   the same digits as "%.7f". Near ties, and for other values, it falls back to snprintf.
+   The stream is left in fixed notation with precision 7, as the manipulators did. */
 struct Fixed7
 {
   explicit Fixed7(double value_) : value(value_) {}
@@ -45,7 +41,7 @@ struct Fixed7
 
 inline int format_fixed7(char* buf, double value)
 {
-  if (!(std::abs(value) <= 1e9))
+  if (!(std::abs(value) <= 360))
     return std::snprintf(buf, 64, "%.7f", value);
 
   double scaled = std::abs(value) * 1e7;
