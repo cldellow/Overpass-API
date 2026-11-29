@@ -152,6 +152,34 @@ inline bool has_a_child_with_id_and_role
 }
 
 
+// As above, on a relation's stored form: members are 12 bytes each from byte 16 (a 64-bit ref,
+// then a 32-bit word with the role in its low 24 bits and the type in its high byte).
+inline bool has_a_child_with_id(const void* data, const std::vector< Uint64 >& ids, uint32 type)
+{
+  const uint8* member = (const uint8*)data + 16;
+  for (uint32 i = 0; i < *((const uint32*)data + 1); ++i, member += 12)
+  {
+    if (member[11] == type && std::binary_search(ids.begin(), ids.end(), Uint64(*(const uint64*)member)))
+      return true;
+  }
+  return false;
+}
+
+
+inline bool has_a_child_with_id_and_role
+    (const void* data, const std::vector< Uint64 >& ids, uint32 type, uint32 role_id)
+{
+  const uint8* member = (const uint8*)data + 16;
+  for (uint32 i = 0; i < *((const uint32*)data + 1); ++i, member += 12)
+  {
+    if (member[11] == type && (*(const uint32*)(member + 8) & 0xffffff) == role_id &&
+        std::binary_search(ids.begin(), ids.end(), Uint64(*(const uint64*)member)))
+      return true;
+  }
+  return false;
+}
+
+
 inline bool has_a_child_with_id
     (const Way_Skeleton& way, const std::vector< int >* pos, const std::vector< Node::Id_Type >& ids)
 {
@@ -192,7 +220,7 @@ public:
   bool match(const Relation_Skeleton& obj) const
   { return has_a_child_with_id(obj, ids, child_type); }
   bool match(const Handle< Relation_Skeleton >& h) const
-  { return has_a_child_with_id(h.object(), ids, child_type); }
+  { return has_a_child_with_id(h.get_ptr_to_raw(), ids, child_type); }
   bool match(const Handle< Attic< Relation_Skeleton > >& h) const
   { return has_a_child_with_id(h.object(), ids, child_type); }
 
@@ -210,7 +238,7 @@ public:
   bool match(const Relation_Skeleton& obj) const
   { return has_a_child_with_id_and_role(obj, ids, child_type, role_id); }
   bool match(const Handle< Relation_Skeleton >& h) const
-  { return has_a_child_with_id_and_role(h.object(), ids, child_type, role_id); }
+  { return has_a_child_with_id_and_role(h.get_ptr_to_raw(), ids, child_type, role_id); }
   bool match(const Handle< Attic< Relation_Skeleton > >& h) const
   { return has_a_child_with_id_and_role(h.object(), ids, child_type, role_id); }
 
