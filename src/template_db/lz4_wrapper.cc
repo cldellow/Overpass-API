@@ -16,6 +16,7 @@
  * along with Overpass_API.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
 #include "lz4_wrapper.h"
 
 #include <cstring>
@@ -107,6 +108,34 @@ int LZ4_Inflate::decompress(const void* in, int in_size, void* out, int out_buff
     ret = in_buffer_size;
   }
   return ret;
+
+#else
+
+  throw std::runtime_error("Overpass API was compiled without lz4 compression library support");
+
+#endif
+}
+
+int LZ4_Inflate::decompress_partial(const void* in, int in_size, void* out, int target_size, int out_buffer_size)
+{
+#ifdef HAVE_LZ4
+
+  int in_buffer_size = *(int*)in;
+  if (in_buffer_size > 0)
+  {
+    int ret = LZ4_decompress_safe_partial
+        ((const char*) in + 4, (char*) out, in_buffer_size, target_size, out_buffer_size);
+    if (ret < 0)
+      throw std::runtime_error("LZ4_decompress_safe_partial failed");
+    return ret;
+  }
+
+  in_buffer_size *= -1;
+  if (in_buffer_size > out_buffer_size)
+    throw std::runtime_error ("LZ4: output buffer too small during decompression");
+  int copied = std::min(in_buffer_size, target_size);
+  std::memcpy ((char*) out, (const char*) in + 4, copied);
+  return copied;
 
 #else
 
