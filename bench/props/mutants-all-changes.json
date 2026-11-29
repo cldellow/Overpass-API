@@ -459,11 +459,35 @@
   "expect_caught": "maybe"
  },
  {
-  "commit": "a2912e3",
+  "commit": "ec8d9b6",
   "subject": "around: test input points through the tile index, not every point's bbox",
   "file": "src/overpass_api/statements/around.cc",
   "old": "std::abs(cit->lon - lon) < 0.5e-7",
   "new": "std::abs(cit->lon - lon) < 1e-7",
   "note": "half-unit tolerance on latitude only: around radius 0 matches nodes one unit apart in longitude again"
+ },
+ {
+  "commit": "b44bdf8",
+  "subject": "id map: read a window only as far as the ids looked up in it",
+  "file": "src/template_db/random_file.h",
+  "old": "cache_valid = std::min(stored, (needed + block_size - 1) / block_size * block_size);",
+  "new": "cache_valid = std::min(stored, needed / block_size * block_size);",
+  "note": "uncompressed maps (props' default): rounds the read down, so the end of the needed range is not read. The LZ4 path (decompress_partial) is not exercised by props, whose databases use uncompressed maps"
+ },
+ {
+  "commit": "cdee588",
+  "subject": "tag output: scan each key/value's ids in place",
+  "file": "src/overpass_api/data/tag_store.h",
+  "old": "for (const uint8* ptr = tag_it.objects_begin(); ptr < tag_it.objects_end(); ptr += Id_Type::max_size_of())",
+  "new": "for (const uint8* ptr = tag_it.objects_begin(); ptr + Id_Type::max_size_of() < tag_it.objects_end(); ptr += Id_Type::max_size_of())",
+  "note": "misses the last id of every key/value"
+ },
+ {
+  "commit": "3520121",
+  "subject": "out meta: read only the printed elements' metadata records",
+  "file": "src/overpass_api/data/meta_collector.h",
+  "old": "for (const uint8* ptr = db_it->objects_begin(); ptr < db_it->objects_end();",
+  "new": "for (const uint8* ptr = db_it->objects_begin() + OSM_Element_Metadata_Skeleton< Id_Type >::size_of(0); ptr < db_it->objects_end();",
+  "note": "misses the first metadata record of every index"
  }
 ]
