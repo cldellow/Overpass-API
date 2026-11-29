@@ -765,7 +765,7 @@ void tags_by_id
     {
       Tag_Store< Index, Object > tag_store(*rman.get_transaction());
       Meta_Collector< Index, typename Object::Id_Type > meta_printer(items, *rman.get_transaction(),
-          current_meta_file_properties< Object >());
+          current_meta_file_properties< Object >(), true);
       tags_by_id(extra_data, items, FLUSH_SIZE, output, rman, &meta_printer, tag_store, limit, element_count);
     }
     else
