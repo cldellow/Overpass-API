@@ -499,7 +499,7 @@
   "note": "reads the member type from the role's low byte instead of the type byte (used by rel(bn), rel(bw), rel(br))"
  },
  {
-  "commit": "e8e5a2a",
+  "commit": "0f38cb2",
   "subject": "way geometry: reuse the way geometry this query has already built",
   "file": "src/overpass_api/data/relation_geometry_store.cc",
   "old": "if (mit->type == Relation_Entry::WAY && way_geometry_cache->count(mit->ref32().val()))",
