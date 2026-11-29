@@ -21,11 +21,16 @@
 #include "../frontend/basic_formats.h"
 #include "output_json.h"
 #include "fixed7.h"
+#include "output_buffer.h"
+
+
+static Output_Buffer out;
 
 
 bool Output_JSON::write_http_headers()
 {
-  std::cout<<"Content-type: application/json\n";
+  out<<"Content-type: application/json\n";
+  out.flush();
   return true;
 }
 
@@ -34,27 +39,29 @@ void Output_JSON::write_payload_header
     (const std::string& db_dir, const std::string& timestamp, const std::string& area_timestamp)
 {
   if (padding != "")
-    std::cout<<padding<<"(";
+    out<<padding<<"(";
 
-  std::cout<<"{\n"
+  out<<"{\n"
         "  \"version\": 0.6,\n"
         "  \"generator\": \"Overpass API "<<basic_settings().version<<" "
             <<basic_settings().source_hash.substr(0, 8)<<"\",\n"
         "  \"osm3s\": {\n"
 	"    \"timestamp_osm_base\": \""<<timestamp<<"\",\n";
   if (area_timestamp != "")
-    std::cout<<"    \"timestamp_areas_base\": \""<<area_timestamp<<"\",\n";
-  std::cout<<"    \"copyright\": \"The data included in this document is from www.openstreetmap.org."
+    out<<"    \"timestamp_areas_base\": \""<<area_timestamp<<"\",\n";
+  out<<"    \"copyright\": \"The data included in this document is from www.openstreetmap.org."
 	" The data is made available under ODbL.\"\n"
         "  },\n";
-  std::cout<< "  \"elements\": [\n\n";
+  out<< "  \"elements\": [\n\n";
+  out.flush();
 }
 
 
 void Output_JSON::write_footer()
 {
-  std::cout<<"\n\n  ]"<<(messages != "" ? ",\n\"remark\": \"" + escape_cstr(messages) + "\"" : "")
+  out<<"\n\n  ]"<<(messages != "" ? ",\n\"remark\": \"" + escape_cstr(messages) + "\"" : "")
       <<"\n}"<<(padding != "" ? ");\n" : "\n");
+  out.flush();
 }
 
 
@@ -73,7 +80,7 @@ void Output_JSON::display_error(const std::string& text)
 void handle_first_elem(bool& first_elem)
 {
   if (!first_elem)
-    std::cout<<",\n";
+    out<<",\n";
   first_elem = false;
 }
 
@@ -82,13 +89,13 @@ template< typename Id_Type >
 void print_meta_json(const OSM_Element_Metadata_Skeleton< Id_Type >& meta,
 		    const std::map< uint32, std::string >& users)
 {
-  std::cout<<",\n  \"timestamp\": \""<<iso_string(meta.timestamp)<<"\""
+  out<<",\n  \"timestamp\": \""<<iso_string(meta.timestamp)<<"\""
         ",\n  \"version\": "<<meta.version<<
 	",\n  \"changeset\": "<<meta.changeset;
   std::map< uint32, std::string >::const_iterator it = users.find(meta.user_id);
   if (it != users.end())
-    std::cout<<",\n  \"user\": \""<<escape_cstr(it->second)<<"\"";
-  std::cout<<",\n  \"uid\": "<<meta.user_id;
+    out<<",\n  \"user\": \""<<escape_cstr(it->second)<<"\"";
+  out<<",\n  \"uid\": "<<meta.user_id;
 }
 
 
@@ -97,11 +104,11 @@ void print_tags(const std::vector< std::pair< std::string, std::string > >* tags
   if (tags != 0 && !tags->empty())
   {
     std::vector< std::pair< std::string, std::string > >::const_iterator it = tags->begin();
-    std::cout<<",\n  \"tags\": {"
+    out<<",\n  \"tags\": {"
            "\n    \""<<escape_cstr(it->first)<<"\": \""<<escape_cstr(it->second)<<"\"";
     for (++it; it != tags->end(); ++it)
-      std::cout<<",\n    \""<<escape_cstr(it->first)<<"\": \""<<escape_cstr(it->second)<<"\"";
-    std::cout<<"\n  }";
+      out<<",\n    \""<<escape_cstr(it->first)<<"\": \""<<escape_cstr(it->second)<<"\"";
+    out<<"\n  }";
   }
 }
 
@@ -119,33 +126,34 @@ void Output_JSON::print_item(const Node_Skeleton& skel,
       const OSM_Element_Metadata_Skeleton< Node::Id_Type >* new_meta)
 {
   handle_first_elem(first_elem);
-  std::cout<<"{\n"
+  out<<"{\n"
         "  \"type\": \"node\"";
   if (mode.mode & Output_Mode::ID)
-    std::cout<<",\n  \"id\": "<<skel.id.val();
+    out<<",\n  \"id\": "<<skel.id.val();
 
   if (mode.mode & (Output_Mode::COORDS | Output_Mode::GEOMETRY | Output_Mode::BOUNDS | Output_Mode::CENTER))
-    std::cout<<",\n  \"lat\": "<<Fixed7(geometry.center_lat())
+    out<<",\n  \"lat\": "<<Fixed7(geometry.center_lat())
         <<",\n  \"lon\": "<<Fixed7(geometry.center_lon());
   if (meta)
     print_meta_json(*meta, *users);
 
   print_tags(tags);
-  std::cout<<"\n}";
+  out<<"\n}";
+  out.flush();
 }
 
 
 void print_bounds(const Opaque_Geometry& geometry, Output_Mode mode)
 {
   if ((mode.mode & Output_Mode::BOUNDS) && geometry.has_bbox())
-    std::cout<<",\n  \"bounds\": {\n"
+    out<<",\n  \"bounds\": {\n"
         "    \"minlat\": "<<Fixed7(geometry.south())<<",\n"
         "    \"minlon\": "<<Fixed7(geometry.west())<<",\n"
         "    \"maxlat\": "<<Fixed7(geometry.north())<<",\n"
         "    \"maxlon\": "<<Fixed7(geometry.east())<<"\n"
         "  }";
   else if ((mode.mode & Output_Mode::CENTER) && geometry.has_center())
-    std::cout<<",\n  \"center\": {\n"
+    out<<",\n  \"center\": {\n"
         "    \"lat\": "<<Fixed7(geometry.center_lat())<<",\n"
         "    \"lon\": "<<Fixed7(geometry.center_lon())<<"\n"
         "  }";
@@ -165,10 +173,10 @@ void Output_JSON::print_item(const Way_Skeleton& skel,
       const OSM_Element_Metadata_Skeleton< Way::Id_Type >* new_meta)
 {
   handle_first_elem(first_elem);
-  std::cout<<"{\n"
+  out<<"{\n"
         "  \"type\": \"way\"";
   if (mode.mode & Output_Mode::ID)
-    std::cout<<",\n  \"id\": "<<skel.id.val();
+    out<<",\n  \"id\": "<<skel.id.val();
 
   if (meta)
     print_meta_json(*meta, *users);
@@ -178,32 +186,33 @@ void Output_JSON::print_item(const Way_Skeleton& skel,
   if ((mode.mode & Output_Mode::NDS) != 0 && !skel.nds.empty())
   {
     std::vector< Node::Id_Type >::const_iterator it = skel.nds.begin();
-    std::cout<<",\n  \"nodes\": ["
+    out<<",\n  \"nodes\": ["
            "\n    "<<it->val();
     for (++it; it != skel.nds.end(); ++it)
-      std::cout<<",\n    "<<it->val();
-    std::cout<<"\n  ]";
+      out<<",\n    "<<it->val();
+    out<<"\n  ]";
   }
 
   if ((mode.mode & Output_Mode::GEOMETRY) != 0 && geometry.has_faithful_way_geometry())
   {
-    std::cout<<",\n  \"geometry\": [";
+    out<<",\n  \"geometry\": [";
     for (uint i = 0; i < geometry.way_size(); ++i)
     {
       if (geometry.way_pos_is_valid(i))
-        std::cout<<"\n    { \"lat\": "<<Fixed7(geometry.way_pos_lat(i))
+        out<<"\n    { \"lat\": "<<Fixed7(geometry.way_pos_lat(i))
             <<", \"lon\": "<<Fixed7(geometry.way_pos_lon(i))<<" }";
       else
-        std::cout<<"\n    null";
+        out<<"\n    null";
 
       if (i < geometry.way_size() - 1)
-        std::cout << ",";
+        out << ",";
     }
-    std::cout<<"\n  ]";
+    out<<"\n  ]";
   }
 
   print_tags(tags);
-  std::cout<<"\n}";
+  out<<"\n}";
+  out.flush();
 }
 
 
@@ -221,10 +230,10 @@ void Output_JSON::print_item(const Relation_Skeleton& skel,
       const OSM_Element_Metadata_Skeleton< Relation::Id_Type >* new_meta)
 {
   handle_first_elem(first_elem);
-  std::cout<<"{\n"
+  out<<"{\n"
         "  \"type\": \"relation\"";
   if (mode.mode & Output_Mode::ID)
-    std::cout<<",\n  \"id\": "<<skel.id.val();
+    out<<",\n  \"id\": "<<skel.id.val();
 
   if (meta)
     print_meta_json(*meta, *users);
@@ -233,46 +242,47 @@ void Output_JSON::print_item(const Relation_Skeleton& skel,
 
   if (roles && (mode.mode & Output_Mode::MEMBERS) != 0 && !skel.members.empty())
   {
-    std::cout<<",\n  \"members\": [";
+    out<<",\n  \"members\": [";
     for (uint i = 0; i < skel.members.size(); i++)
     {
       std::map< uint32, std::string >::const_iterator rit = roles->find(skel.members[i].role);
-      std::cout<< (i == 0 ? "" : ",");
-      std::cout <<"\n    {"
+      out<< (i == 0 ? "" : ",");
+      out <<"\n    {"
             "\n      \"type\": \""<<member_type_name(skel.members[i].type)<<
             "\",\n      \"ref\": "<<skel.members[i].ref.val()<<
             ",\n      \"role\": \""<<escape_cstr(rit != roles->end() ? rit->second : "???") << "\"";
 
       if (skel.members[i].type == Relation_Entry::NODE &&
           geometry.has_faithful_relation_geometry() && geometry.relation_pos_is_valid(i))
-        std::cout<<",\n      \"lat\": "<<Fixed7(geometry.relation_pos_lat(i))
+        out<<",\n      \"lat\": "<<Fixed7(geometry.relation_pos_lat(i))
             <<",\n      \"lon\": "<<Fixed7(geometry.relation_pos_lon(i));
 
       if (skel.members[i].type == Relation_Entry::WAY && geometry.has_faithful_relation_geometry())
       {
-        std::cout<<",\n      \"geometry\": [";
+        out<<",\n      \"geometry\": [";
         for (uint j = 0; j < geometry.relation_way_size(i); ++j)
         {
           if (geometry.relation_pos_is_valid(i, j))
           {
-            std::cout<<"\n         { \"lat\": "<<Fixed7(geometry.relation_pos_lat(i, j))
+            out<<"\n         { \"lat\": "<<Fixed7(geometry.relation_pos_lat(i, j))
                 <<", \"lon\": "<<Fixed7(geometry.relation_pos_lon(i, j))<<" }";
           }
           else
-            std::cout<<"\n         null";
+            out<<"\n         null";
           if (j < geometry.relation_way_size(i) - 1)
-            std::cout << ",";
+            out << ",";
         }
-        std::cout<<"\n      ]";
+        out<<"\n      ]";
       }
 
-      std::cout<<"\n    }";
+      out<<"\n    }";
     }
-    std::cout<<"\n  ]";
+    out<<"\n  ]";
   }
 
   print_tags(tags);
-  std::cout<<"\n}";
+  out<<"\n}";
+  out.flush();
 }
 
 
@@ -280,7 +290,7 @@ void print_geometry(const Opaque_Geometry& geometry, const std::string& indent)
 {
   if (geometry.has_components())
   {
-    std::cout<<"{"
+    out<<"{"
         "\n"<<indent<<"  \"type\": \"GeometryCollection\","
         "\n"<<indent<<"  \"geometries\": [";
 
@@ -293,32 +303,32 @@ void print_geometry(const Opaque_Geometry& geometry, const std::string& indent)
         if (first_printed)
           first_printed = false;
         else
-          std::cout<<",";
+          out<<",";
 
-        std::cout<<"\n"<<indent<<"    ";
+        out<<"\n"<<indent<<"    ";
         print_geometry(**it, indent + "    ");
       }
     }
 
-    std::cout<<"\n"<<indent<<"  ]\n"<<indent<<"}";
+    out<<"\n"<<indent<<"  ]\n"<<indent<<"}";
   }
   else if (geometry.has_line_geometry())
   {
-    std::cout<<"{"
+    out<<"{"
         "\n"<<indent<<"  \"type\": \"LineString\","
         "\n"<<indent<<"  \"coordinates\": [";
 
     const std::vector< Point_Double >* line = geometry.get_line_geometry();
     for (std::vector< Point_Double >::const_iterator it = line->begin(); it != line->end(); ++it)
-      std::cout<<(it == line->begin() ? "" : ",")<<"\n"<<indent<<"    ["
+      out<<(it == line->begin() ? "" : ",")<<"\n"<<indent<<"    ["
           <<Fixed7(it->lon)<<", "
           <<Fixed7(it->lat)<<"]";
 
-    std::cout<<"\n"<<indent<<"  ]\n"<<indent<<"}";
+    out<<"\n"<<indent<<"  ]\n"<<indent<<"}";
   }
   else if (geometry.has_multiline_geometry())
   {
-    std::cout<<"{"
+    out<<"{"
         "\n"<<indent<<"  \"type\": \"Polygon\","
         "\n"<<indent<<"  \"coordinates\": [";
 
@@ -326,18 +336,18 @@ void print_geometry(const Opaque_Geometry& geometry, const std::string& indent)
     for (std::vector< std::vector< Point_Double > >::const_iterator iti = linestrings->begin();
         iti != linestrings->end(); ++iti)
     {
-      std::cout<<(iti == linestrings->begin() ? "" : ",")<<"\n"<<indent<<"    [";
+      out<<(iti == linestrings->begin() ? "" : ",")<<"\n"<<indent<<"    [";
       for (std::vector< Point_Double >::const_iterator it = iti->begin(); it != iti->end(); ++it)
-        std::cout<<(it == iti->begin() ? "" : ",")<<"\n"<<indent<<"      ["
+        out<<(it == iti->begin() ? "" : ",")<<"\n"<<indent<<"      ["
             <<Fixed7(it->lon)<<", "
             <<Fixed7(it->lat)<<"]";
-      std::cout<<"\n"<<indent<<"    ]";
+      out<<"\n"<<indent<<"    ]";
     }
 
-    std::cout<<"\n"<<indent<<"  ]\n"<<indent<<"}";
+    out<<"\n"<<indent<<"  ]\n"<<indent<<"}";
   }
   else if (geometry.has_center())
-    std::cout<<"{"
+    out<<"{"
         "\n"<<indent<<"  \"type\": \"Point\","
         "\n"<<indent<<"  \"coordinates\": [ "
         <<Fixed7(geometry.center_lon())<<", "
@@ -350,11 +360,11 @@ void print_geometry(const Opaque_Geometry& geometry, Output_Mode mode)
 {
   if ((mode.mode & Output_Mode::GEOMETRY) && (geometry.has_center()))
   {
-    std::cout<<",\n  \"geometry\": ";
+    out<<",\n  \"geometry\": ";
     print_geometry(geometry, "  ");
   }
   else if ((mode.mode & Output_Mode::BOUNDS) && geometry.has_bbox())
-    std::cout<<",\n  \"geometry\": {"
+    out<<",\n  \"geometry\": {"
         "\n    \"type\": \"Polygon\","
         "\n    \"coordinates\": ["
         "\n      ["
@@ -374,7 +384,7 @@ void print_geometry(const Opaque_Geometry& geometry, Output_Mode mode)
             <<Fixed7(geometry.south())<<"]"
         "\n    ]\n  }";
   else if ((mode.mode & Output_Mode::CENTER) && geometry.has_center())
-    std::cout<<",\n  \"geometry\": {"
+    out<<",\n  \"geometry\": {"
         "\n    \"type\": \"Point\","
         "\n    \"coordinates\": [ "
         <<Fixed7(geometry.center_lon())<<", "
@@ -390,12 +400,13 @@ void Output_JSON::print_item(const Derived_Skeleton& skel,
       const Feature_Action& action)
 {
   handle_first_elem(first_elem);
-  std::cout<<"{\n"
+  out<<"{\n"
         "  \"type\": \""<<skel.type_name<<"\"";
   if (mode.mode & Output_Mode::ID)
-    std::cout<<",\n  \"id\": "<<skel.id.val();
+    out<<",\n  \"id\": "<<skel.id.val();
 
   print_geometry(geometry, mode);
   print_tags(tags);
-  std::cout<<"\n}";
+  out<<"\n}";
+  out.flush();
 }
