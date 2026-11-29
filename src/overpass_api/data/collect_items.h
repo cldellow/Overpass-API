@@ -715,9 +715,17 @@ std::vector< Index > get_indexes_
 
   Random_File< typename Skeleton::Id_Type, Index > current(rman.get_transaction()->random_index
       (current_skeleton_file_properties< Skeleton >()));
+  typename std::vector< typename Skeleton::Id_Type >::const_iterator window_end = ids.begin();
   for (typename std::vector< typename Skeleton::Id_Type >::const_iterator
       it = ids.begin(); it != ids.end(); ++it)
-    result.push_back(current.get(it->val()));
+  {
+    if (it == window_end)
+    {
+      while (window_end != ids.end() && current.same_window(window_end->val(), it->val()))
+        ++window_end;
+    }
+    result.push_back(current.get(it->val(), (window_end - 1)->val()));
+  }
 
   std::sort(result.begin(), result.end());
   result.erase(std::unique(result.begin(), result.end()), result.end());
