@@ -93,6 +93,11 @@ struct Block_Backend_Basic_Iterator
   const Block_Backend_Basic_Iterator& operator=(const Block_Backend_Basic_Iterator& rhs);
 
   Block_Backend_Basic_Iterator& operator++();
+  // The current index's remaining objects as raw bytes, for scanning fixed-size objects in place.
+  const uint8* objects_begin() const { return ((uint8*)buffer.ptr) + obj_offset; }
+  const uint8* objects_end() const { return ((uint8*)buffer.ptr) + next_idx_block_offset(); }
+  // Moves to the first object of the next index.
+  void skip_index();
 
   const Index& index()
   {
@@ -222,6 +227,16 @@ Block_Backend_Basic_Iterator< Index, Object, Idx_Assessor, File_Handle >&
     increment_idx();
   obj_cache.set_ptr(((uint8*)buffer.ptr) + obj_offset);
   return *this;
+}
+
+
+template< typename Index, typename Object, typename Idx_Assessor, typename File_Handle >
+void Block_Backend_Basic_Iterator< Index, Object, Idx_Assessor, File_Handle >::skip_index()
+{
+  obj_offset = next_idx_block_offset();
+  while (obj_offset > 0 && obj_offset >= next_idx_block_offset())
+    increment_idx();
+  obj_cache.set_ptr(((uint8*)buffer.ptr) + obj_offset);
 }
 
 
