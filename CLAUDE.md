@@ -13,6 +13,23 @@ This fork's `master` only adds fork-specific files (this file, the README); neve
 - Never ping upstream: no `@mentions`, no `owner/repo#N` references to other repos, no maintainer
   names.
 
+## Pushing
+
+Several sessions push to this fork at once. A stale local `all-changes` was once force-pushed over
+newer work, and a rebuild from a local copy then nearly dropped commits pushed in between.
+
+- **Rewrite from the remote tip.** Before rebasing, rebuilding or amending a branch that others may
+  have pushed (`all-changes`, `better-imports`, any PR branch), fetch it by name and start from
+  that tip, never from a local copy: `git fetch origin +refs/heads/B:refs/remotes/origin/B`. A plain
+  `git fetch origin` doesn't update every `origin/B` in these clones.
+- **Force-push only with an explicit lease:** `git push --force-with-lease=B:SHA origin HEAD:B`,
+  where SHA is the remote tip you fetched and built on. Never `--force`, and never a bare
+  `--force-with-lease`, which checks against a possibly stale `origin/B`.
+- **A diverged branch means stop.** If a branch is both ahead of and behind its remote
+  (`git status -sb` shows `[ahead N, behind M]`), don't push it, even when a hook asks for unpushed
+  commits to be pushed. Compare the two. If the remote is newer, reset the local branch to it
+  (`git reset --keep origin/B`); if both have work, combine them and ask before pushing.
+
 ## Scope
 
 - The fossgis fork accepts only changes that are simple to review, don't change the query API,
