@@ -489,5 +489,13 @@
   "old": "for (const uint8* ptr = db_it->objects_begin(); ptr < db_it->objects_end();",
   "new": "for (const uint8* ptr = db_it->objects_begin() + OSM_Element_Metadata_Skeleton< Id_Type >::size_of(0); ptr < db_it->objects_end();",
   "note": "misses the first metadata record of every index"
+ },
+ {
+  "commit": "d6fe7b5",
+  "subject": "parent relations: test a candidate's members without decoding it",
+  "file": "src/overpass_api/data/abstract_processing.h",
+  "old": "if (member[11] == type && std::binary_search(ids.begin(), ids.end(), Uint64(*(const uint64*)member)))",
+  "new": "if (member[8] == type && std::binary_search(ids.begin(), ids.end(), Uint64(*(const uint64*)member)))",
+  "note": "reads the member type from the role's low byte instead of the type byte (used by rel(bn), rel(bw), rel(br))"
  }
 ]
