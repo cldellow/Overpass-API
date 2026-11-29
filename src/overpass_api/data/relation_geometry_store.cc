@@ -54,9 +54,22 @@ Relation_Geometry_Store::Relation_Geometry_Store
   Ranges< Uint31_Index > way_ranges(south <= north
       ? calc_parents(node_ranges) : Ranges< Uint31_Index >::global());
 
-  // Retrieve all ways referred by the relations.
+  // Retrieve the ways referred by the relations, except those whose geometry this query already has.
+  // With a bounding box, members outside its ranges must stay without geometry, so don't use it then.
+  std::vector< Way::Id_Type > cached_ids;
+  if (rman.get_desired_timestamp() == NOW && !(south <= north))
+  {
+    way_geometry_cache = &rman.way_geometry_cache;
+    for (auto it = relations.begin(); it != relations.end(); ++it)
+      for (auto it2 = it->second.begin(); it2 != it->second.end(); ++it2)
+        for (auto mit = it2->members.begin(); mit != it2->members.end(); ++mit)
+          if (mit->type == Relation_Entry::WAY && way_geometry_cache->count(mit->ref32().val()))
+            cached_ids.push_back(mit->ref32());
+    std::sort(cached_ids.begin(), cached_ids.end());
+    cached_ids.erase(std::unique(cached_ids.begin(), cached_ids.end()), cached_ids.end());
+  }
   Timeless< Uint31_Index, Way_Skeleton > way_members
-      = relation_way_members(context, relations, {}, way_ranges, {}, true);
+      = relation_way_members(context, relations, {}, way_ranges, cached_ids, true);
 
   way_geometry_store = new Way_Geometry_Store(way_members.current, query, rman);
 
@@ -158,11 +171,18 @@ std::vector< std::vector< Quad_Coord > > Relation_Geometry_Store::get_geometry
     else if (it->type == Relation_Entry::WAY)
     {
       const Way_Skeleton* way = binary_search_for_id(ways, Way_Skeleton::Id_Type(it->ref.val()));
-      if (way == 0)
+      const std::vector< Quad_Coord >* cached = 0;
+      if (way == 0 && way_geometry_cache)
+      {
+        auto found = way_geometry_cache->find(it->ref.val());
+        if (found != way_geometry_cache->end())
+          cached = &found->second;
+      }
+      if (way == 0 && cached == 0)
         result.push_back(std::vector< Quad_Coord >());
       else
       {
-        result.push_back(way_geometry_store->get_geometry(*way));
+        result.push_back(way ? way_geometry_store->get_geometry(*way) : *cached);
         if (result.back().empty())
           ;
         else if (result.back().size() == 1)

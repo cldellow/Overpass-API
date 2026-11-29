@@ -19,6 +19,7 @@
 #ifndef DE__OSM3S___OVERPASS_API__DATA__WAY_GEOMETRY_STORE_H
 #define DE__OSM3S___OVERPASS_API__DATA__WAY_GEOMETRY_STORE_H
 
+#include <unordered_map>
 #include "../core/datatypes.h"
 #include "../statements/statement.h"
 // #include "abstract_processing.h"
@@ -41,6 +42,7 @@ public:
 
 private:
   std::vector< Node_Position > nodes;
+  const std::unordered_map< uint32, std::vector< Quad_Coord > >* cache = 0;
 };
 
 
