@@ -302,23 +302,28 @@ void collect_tags_framed
     ++tag_it;
   std::vector< const std::pair< std::string, std::string >* > key_values;
   std::vector< std::pair< Id_Type, uint32 > > found;
+  // Scan each key/value's ids in place: they have a fixed size, and most belong to other elements.
   while ((!(tag_it == items_db.range_end())) &&
       ((tag_coarse_index(tag_it)) == coarse_index))
   {
-    if (id_filter.maybe_contains(tag_it.object().val()) &&
-      !(tag_it.object() < lower_id_bound) &&
-      (tag_it.object() < upper_id_bound) &&
-      contains_from_cursor(ids, cursor, tag_it.object()))
+    for (const uint8* ptr = tag_it.objects_begin(); ptr < tag_it.objects_end(); ptr += Id_Type::max_size_of())
     {
-      const Tag_Index_Local& idx = tag_it.index();
-      if (key_values.empty() || key_values.back()->second != idx.value || key_values.back()->first != idx.key)
+      Id_Type id((void*)ptr);
+      if (id_filter.maybe_contains(id.val()) &&
+        !(id < lower_id_bound) &&
+        (id < upper_id_bound) &&
+        contains_from_cursor(ids, cursor, id))
       {
-        tag_pool.push_back(std::make_pair(idx.key, idx.value));
-        key_values.push_back(&tag_pool.back());
+        const Tag_Index_Local& idx = tag_it.index();
+        if (key_values.empty() || key_values.back()->second != idx.value || key_values.back()->first != idx.key)
+        {
+          tag_pool.push_back(std::make_pair(idx.key, idx.value));
+          key_values.push_back(&tag_pool.back());
+        }
+        found.push_back(std::make_pair(id, uint32(key_values.size() - 1)));
       }
-      found.push_back(std::make_pair(tag_it.object(), uint32(key_values.size() - 1)));
     }
-    ++tag_it;
+    tag_it.skip_index();
   }
 
   std::stable_sort(found.begin(), found.end(),
