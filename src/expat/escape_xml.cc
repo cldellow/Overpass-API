@@ -91,6 +91,12 @@ std::string escape_xml(const std::string& s)
 }
 
 
+void append_xml_escaped(std::string& out, const std::string& s)
+{
+  write_escaped(s, out);
+}
+
+
 std::ostream& operator<<(std::ostream& out, const Xml_Escaped& e)
 {
   Stream_Sink sink{out};

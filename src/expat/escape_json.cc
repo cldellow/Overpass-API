@@ -89,6 +89,12 @@ std::string escape_cstr(const std::string& s)
 }
 
 
+void append_json_escaped(std::string& out, const std::string& s)
+{
+  write_escaped(s, out);
+}
+
+
 std::ostream& operator<<(std::ostream& out, const Json_Escaped& e)
 {
   Stream_Sink sink{out};
