@@ -497,5 +497,21 @@
   "old": "if (member[11] == type && std::binary_search(ids.begin(), ids.end(), Uint64(*(const uint64*)member)))",
   "new": "if (member[8] == type && std::binary_search(ids.begin(), ids.end(), Uint64(*(const uint64*)member)))",
   "note": "reads the member type from the role's low byte instead of the type byte (used by rel(bn), rel(bw), rel(br))"
+ },
+ {
+  "commit": "0f38cb2",
+  "subject": "way geometry: reuse the way geometry this query has already built",
+  "file": "src/overpass_api/data/relation_geometry_store.cc",
+  "old": "if (mit->type == Relation_Entry::WAY && way_geometry_cache->count(mit->ref32().val()))",
+  "new": "if (mit->type == Relation_Entry::WAY && !way_geometry_cache->count(mit->ref32().val()))",
+  "note": "skips loading the member ways whose geometry is not cached, so relations lose member geometry"
+ },
+ {
+  "commit": "2efbfd3",
+  "subject": "Fixed7: take the fast path only for |value| <= 360",
+  "file": "src/overpass_api/output_formats/fixed7.h",
+  "old": "  if (!(std::abs(value) <= 360))",
+  "new": "  if (!(std::abs(value) <= 1e9))",
+  "note": "equivalent on every value Overpass prints: coordinates, centres and bounds are all within 360, where both guards take the same path; the old guard only misprints values above about 1e8"
  }
 ]
