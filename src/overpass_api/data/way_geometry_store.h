@@ -24,6 +24,7 @@
 // #include "abstract_processing.h"
 // #include "filenames.h"
 
+#include <unordered_map>
 #include <map>
 #include <vector>
 
@@ -41,6 +42,7 @@ public:
 
 private:
   std::vector< Node > nodes;
+  const std::unordered_map< uint32, std::vector< Quad_Coord > >* cache = 0;
 };
 
 

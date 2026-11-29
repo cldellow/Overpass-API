@@ -21,6 +21,7 @@
 
 #include "way_geometry_store.h"
 
+#include <unordered_map>
 #include <map>
 #include <vector>
 
@@ -46,6 +47,7 @@ private:
   std::vector< Node > nodes;
   std::vector< Way_Skeleton > ways;
   Way_Geometry_Store* way_geometry_store;
+  const std::unordered_map< uint32, std::vector< Quad_Coord > >* way_geometry_cache = 0;
 
   uint32 south;
   uint32 north;
