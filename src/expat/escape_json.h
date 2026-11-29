@@ -35,5 +35,8 @@ struct Json_Escaped
 
 std::ostream& operator<<(std::ostream& out, const Json_Escaped& e);
 
+// Appends escape_cstr(s) to out.
+void append_json_escaped(std::string& out, const std::string& s);
+
 
 #endif

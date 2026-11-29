@@ -35,5 +35,8 @@ struct Xml_Escaped
 
 std::ostream& operator<<(std::ostream& out, const Xml_Escaped& e);
 
+// Appends escape_xml(s) to out.
+void append_xml_escaped(std::string& out, const std::string& s);
+
 
 #endif
