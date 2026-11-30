@@ -174,10 +174,10 @@ perform_test osm3s_query 18
 cat input/update_database/transactions.log
 $BASEDIR/bin/dispatcher --terminate
 
-# Tests 19, 28, 31, 34, 66 and 67 are skipped: their queries take less than ten
-# seconds, so whether they hit their one second timeout depends on the speed of
-# the machine.
-TIMEOUT_TESTS=" 19 28 31 34 66 67 "
+# Tests 19, 22, 28, 31, 34, 66 and 67 are skipped: their queries take less than
+# ten seconds, so whether they hit their one second timeout depends on the speed
+# of the machine.
+TIMEOUT_TESTS=" 19 22 28 31 34 66 67 "
 II=19
 while [[ $II -lt 58 ]]; do
 {
