@@ -981,6 +981,8 @@ def run_seed(seed, args, tmp):
     results += run_output_checks(args, db, data, gen_output_checks(data, seed), seed, len(checks))
     import consistency
     results += run_pairs(args, db, db, data, consistency.gen_consistency_checks(data, seed), seed, 'c')
+    import standalone
+    results += run_pairs(args, db, db, data, standalone.gen_standalone_checks(data, seed), seed, 'i')
     moved = consistency.shifted(data)
     sdb = os.path.join(tmp, f'sdb-{seed}')
     import_db(args.import_bin, moved, sdb)
@@ -998,6 +1000,7 @@ def run_seed(seed, args, tmp):
         results += run_output_checks(args, hdb, h, history.gen_history_output_checks(h, seed), seed,
                                      len(hchecks), prefix='h')
         results += run_pairs(args, hdb, hdb, h, history.gen_history_consistency_checks(h, seed), seed, 'hc')
+        results += run_pairs(args, hdb, hdb, h, standalone.gen_history_standalone_checks(h, seed), seed, 'hi')
         shutil.rmtree(hdb, ignore_errors=True)
     return seed, data.scale, results
 
