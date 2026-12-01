@@ -43,6 +43,9 @@ struct Random_File_Index_Entry
   uint32 size;
 };
 
+// The constructor copies entries straight from the index file's bytes.
+static_assert(sizeof(Random_File_Index_Entry) == 8, "Random_File_Index_Entry must match the on-disk layout");
+
 
 struct Random_File_Index
 {
@@ -174,27 +177,16 @@ inline Random_File_Index::Random_File_Index
         {
           block_count = file_size / (1ull<<block_exp);
 
-          uint32 pos = 8;
-          while (pos < index_size)
+          const Random_File_Index_Entry* first = (const Random_File_Index_Entry*)(index_buf.ptr + 8);
+          blocks.assign(first, first + (index_size - 8) / 8);
+          for (const Random_File_Index_Entry& entry : blocks)
           {
-            Random_File_Index_Entry entry(*(uint32*)(index_buf.ptr + pos),
-                *(uint32*)(index_buf.ptr + pos + 4));
-
-            blocks.push_back(entry);
-
-            if (entry.size > guessed_compression_factor * 2) // increased buffer size for lz4
+            if (entry.size > guessed_compression_factor * 2 // increased buffer size for lz4
+                || (entry.pos != npos && entry.pos >= block_count))
             {
               read_old_format = true;
               break;
             }
-
-            if (entry.pos != npos && entry.pos >= block_count)
-            {
-              read_old_format = true;
-              break;
-            }
-
-            pos += 8;
           }
 
           if (read_old_format)
@@ -214,6 +206,7 @@ inline Random_File_Index::Random_File_Index
       {
         block_count = file_size/block_size_;
 
+        blocks.reserve(index_size / 4);
         uint32 pos = 0;
         while (pos < index_size)
         {
