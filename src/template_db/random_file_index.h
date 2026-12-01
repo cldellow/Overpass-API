@@ -174,6 +174,7 @@ inline Random_File_Index::Random_File_Index
         {
           block_count = file_size / (1ull<<block_exp);
 
+          blocks.reserve((index_size - 8) / 8);
           uint32 pos = 8;
           while (pos < index_size)
           {
@@ -214,6 +215,7 @@ inline Random_File_Index::Random_File_Index
       {
         block_count = file_size/block_size_;
 
+        blocks.reserve(index_size / 4);
         uint32 pos = 0;
         while (pos < index_size)
         {
