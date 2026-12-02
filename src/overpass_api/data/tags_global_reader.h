@@ -23,6 +23,8 @@
 #include <map>
 #include <string>
 #include <vector>
+#include <cstdlib>
+#include <iostream>
 
 
 #include "../../template_db/block_backend.h"
@@ -392,9 +394,13 @@ std::vector< std::pair< Id_Type, Uint31_Index > > collect_ids(
     if (timestamp == NOW)
     {
       Ranges< Tag_Index_Global > tag_req = get_kv_req(kvit->first, kvit->second);
+      uint64 kvcal_blocks = tags_db.count_blocks(tag_req);
+      bool kvcal_first = !filtered;
       filter_id_list(
           new_ids, filtered, tags_db.range_begin(tag_req), tags_db.range_end(),
           Trivial_Regex(), Trivial_Regex(), check_keys_late == prefer_ranges || check_keys_late == ids_useful);
+      if (getenv("KVCAL") && kvcal_first)
+        std::cerr<<"KVCAL\t"<<kvit->first<<"="<<kvit->second<<"\tblocks\t"<<kvcal_blocks<<"\tentries\t"<<(filtered ? std::to_string(new_ids.size()) : std::string("capped"))<<"\n";
       if (!filtered)
         return new_ids;
     }
