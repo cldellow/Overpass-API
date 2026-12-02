@@ -30,6 +30,7 @@
 #include "../core/settings.h"
 #include "../statements/statement.h"
 #include "../dispatch/resource_manager.h"
+#include "../osm-backend/tags_global_writer.h"
 #include "filenames.h"
 #include "filter_by_tags.h"
 #include "regular_expression.h"
@@ -361,7 +362,66 @@ void filter_id_list(
 class Statement;
 
 
-template< typename Skeleton, typename Id_Type >
+// The low 31 bits of the indexes in [lower, upper), as intervals.
+inline void add_low_31_bits(Uint32_Index lower, Uint32_Index upper, std::vector< std::pair< uint64, uint64 > >& result)
+{
+  for (uint64 half : { 0x80000000ull, 0x100000000ull })
+  {
+    uint64 l = std::max< uint64 >(lower.val(), half - 0x80000000ull);
+    uint64 u = std::min< uint64 >(upper.val(), half);
+    if (l < u)
+      result.push_back({ l & 0x7fffffff, ((u - 1) & 0x7fffffff) + 1 });
+  }
+}
+
+
+// Uint31_Index orders by the low 31 bits first, then the top bit.
+inline void add_low_31_bits(Uint31_Index lower, Uint31_Index upper, std::vector< std::pair< uint64, uint64 > >& result)
+{
+  uint64 l = lower.val() & 0x7fffffff;
+  uint64 u = (upper.val() & 0x7fffffff) + (upper.val() >> 31);
+  if (l < u)
+    result.push_back({ l, u });
+}
+
+
+// The index entries of a key-value pair with a split level are bucketed by the top bits of
+// their coarse index (idx & 0x7fffff00, see tags_global_writer.h). Request only the buckets
+// that overlap the ranges, or the whole pair if it has no split level.
+template< typename Skeleton, typename Index >
+Ranges< Tag_Index_Global > get_kv_req(
+    const std::string& key, const std::string& value, const Ranges< Index >* ranges, Resource_Manager& rman)
+{
+  if (!ranges)
+    return get_kv_req(key, value);
+
+  uint level = 0;
+  Block_Backend< String_Index, Frequent_Value_Entry > freq_db(
+      rman.get_transaction()->data_index(current_global_tag_frequency_file_properties< Skeleton >()));
+  Ranges< String_Index > key_req(String_Index(key), String_Index(key + (char)0));
+  for (auto it = freq_db.range_begin(key_req); !(it == freq_db.range_end()); ++it)
+  {
+    if (it.object().value == value)
+      level = it.object().level;
+  }
+  if (level == 0)
+    return get_kv_req(key, value);
+
+  uint32 mask = 0xffffffffu << (32 - level);
+  std::vector< std::pair< uint64, uint64 > > low_bits;
+  for (auto it = ranges->begin(); it != ranges->end(); ++it)
+    add_low_31_bits(it.lower_bound(), it.upper_bound(), low_bits);
+
+  Ranges< Tag_Index_Global > result;
+  for (const auto& i : low_bits)
+    result.push_back(Tag_Index_Global{ key, value, uint32(i.first & 0x7fffff00 & mask) },
+        Tag_Index_Global{ key, value, uint32(((i.second - 1) & 0x7fffff00 & mask) + 1) });
+  result.sort();
+  return result;
+}
+
+
+template< typename Skeleton, typename Id_Type, typename Index >
 std::vector< std::pair< Id_Type, Uint31_Index > > collect_ids(
     const std::vector< std::string >& keys,
     const std::vector< std::pair< std::string, std::string > >& key_values,
@@ -369,7 +429,8 @@ std::vector< std::pair< Id_Type, Uint31_Index > > collect_ids(
     const std::vector< std::pair< Regular_Expression*, Regular_Expression* > >& regkey_regexes,
     const File_Properties& file_prop, const File_Properties& attic_file_prop,
     Resource_Manager& rman, const Statement& stmt,
-    uint64 timestamp, Query_Filter_Strategy check_keys_late, bool& result_valid)
+    uint64 timestamp, Query_Filter_Strategy check_keys_late, bool& result_valid,
+    const Ranges< Index >* ranges)
 {
   if (key_values.empty() && keys.empty() && key_regexes.empty() && regkey_regexes.empty())
     return std::vector< std::pair< Id_Type, Uint31_Index > >();
@@ -391,7 +452,7 @@ std::vector< std::pair< Id_Type, Uint31_Index > > collect_ids(
   {
     if (timestamp == NOW)
     {
-      Ranges< Tag_Index_Global > tag_req = get_kv_req(kvit->first, kvit->second);
+      Ranges< Tag_Index_Global > tag_req = get_kv_req< Skeleton >(kvit->first, kvit->second, ranges, rman);
       filter_id_list(
           new_ids, filtered, tags_db.range_begin(tag_req), tags_db.range_end(),
           Trivial_Regex(), Trivial_Regex(), check_keys_late == prefer_ranges || check_keys_late == ids_useful);
@@ -771,7 +832,7 @@ void progress_1(
     const std::vector< std::pair< Regular_Expression*, Regular_Expression* > >& regkey_nregexes,
     Id_Constraint< Id_Type >& ids, std::vector< Index >& range_vec,
     uint64 timestamp, Query_Filter_Strategy& check_keys_late,
-    Resource_Manager& rman, const Statement& stmt)
+    Resource_Manager& rman, const Statement& stmt, const Ranges< Index >* ranges = 0)
 {
   File_Properties* file_prop = current_global_tags_file_properties< Skeleton >();
   File_Properties* attic_file_prop = attic_global_tags_file_properties< Skeleton >();
@@ -784,9 +845,9 @@ void progress_1(
   {
     bool result_valid = true;
     std::vector< std::pair< Id_Type, Uint31_Index > > id_idxs =
-        collect_ids< Skeleton, Id_Type >(
+        collect_ids< Skeleton, Id_Type, Index >(
             keys, key_values, key_regexes, regkey_regexes,
-            *file_prop, *attic_file_prop, rman, stmt, timestamp, check_keys_late, result_valid);
+            *file_prop, *attic_file_prop, rman, stmt, timestamp, check_keys_late, result_valid, ranges);
     if (check_keys_late == ids_useful && !result_valid)
       check_keys_late = prefer_ranges;
     ids.invert = !result_valid;
