@@ -252,15 +252,18 @@ void collect_tags_framed
   while ((!(tag_it == items_db.range_end())) &&
       (((tag_it.index().index) & 0x7fffff00) < coarse_index))
     ++tag_it;
+  const std::vector< Id_Type >& ids = ids_by_coarse[coarse_index];
+  // Scan each key/value's ids in place: they have a fixed size, and most belong to other elements.
   while ((!(tag_it == items_db.range_end())) &&
       (((tag_it.index().index) & 0x7fffff00) == coarse_index))
   {
-    if (!(tag_it.object() < lower_id_bound) &&
-      (tag_it.object() < upper_id_bound) &&
-      (monobound_binary_search(ids_by_coarse[coarse_index], tag_it.object())))
-      tags_by_id[tag_it.object()].push_back
-          (std::make_pair(tag_it.index().key, tag_it.index().value));
-    ++tag_it;
+    for (const uint8* ptr = tag_it.objects_begin(); ptr < tag_it.objects_end(); ptr += Id_Type::max_size_of())
+    {
+      Id_Type id((void*)ptr);
+      if (!(id < lower_id_bound) && (id < upper_id_bound) && monobound_binary_search(ids, id))
+        tags_by_id[id].push_back(std::make_pair(tag_it.index().key, tag_it.index().value));
+    }
+    tag_it.skip_index();
   }
 }
 
