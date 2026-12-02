@@ -19,6 +19,7 @@
 #ifndef DE__OSM3S___OVERPASS_API__DISPATCH__RESOURCE_MANAGER_H
 #define DE__OSM3S___OVERPASS_API__DISPATCH__RESOURCE_MANAGER_H
 
+#include <unordered_map>
 #include <ctime>
 #include "../../template_db/transaction.h"
 #include "../core/datatypes.h"
@@ -184,6 +185,14 @@ public:
   void start_cpu_timer(uint index);
   void stop_cpu_timer(uint index);
   const std::vector< uint64 >& cpu_time() const { return cpu_runtime; }
+
+  // A cap on the caches below: a quarter of [maxsize:], outside its accounting like other
+  // auxiliary structures.
+  uint64 geometry_cache_limit() const
+  { return max_allowed_space > 0 ? max_allowed_space/4 : 32ull*1024*1024; }
+  // Node id -> (ll_upper, ll_lower) of the current nodes this query loaded for way geometry.
+  std::unordered_map< uint64, std::pair< uint32, uint32 > > node_coord_cache;
+  uint64 node_coord_cache_bytes = 0;
 
 private:
   std::vector< Runtime_Stack_Frame* > runtime_stack;
