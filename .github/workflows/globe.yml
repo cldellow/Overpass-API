@@ -1,0 +1,160 @@
+# Differential test on a synthetic whole-world database (bench/globe/globe.py on the
+# bench-tools branch): ways and relations of every index tile size up to the world tile, data
+# on the antimeridian and near the poles, and bbox/around queries aimed at tile edges. Real
+# extracts (Nova Scotia) only exercise a few small tiles, so this covers what fuzz.yml can't.
+# The data is generated, not derived from OSM, so queries and outputs may be printed.
+#
+# Runs one data seed on every PR into master that touches src/, three seeds daily on
+# all-changes, and on demand. The baseline is upstream/master at the candidate's merge base,
+# which imports the database; both builds then answer the same queries and any byte difference
+# fails the run.
+
+name: globe
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'src/**'
+      - '.github/workflows/globe.yml'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to test
+        required: true
+        default: all-changes
+      seeds:
+        description: Data seeds (e.g. 1-3)
+        required: true
+        default: '1-3'
+      count:
+        description: Queries per data seed
+        required: true
+        default: '3000'
+  schedule:
+    - cron: '41 10 * * *'   # daily, all-changes, three seeds
+
+permissions:
+  contents: read
+
+concurrency:
+  group: globe-${{ github.event.pull_request.number || inputs.ref || 'scheduled' }}
+  cancel-in-progress: true
+
+env:
+  UPSTREAM: https://github.com/fossgis/Overpass-API
+
+jobs:
+  globe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Choose what to test
+        id: refs
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_SEEDS: ${{ inputs.seeds }}
+          INPUT_COUNT: ${{ inputs.count }}
+        run: |
+          case "$EVENT" in
+            pull_request) cand="$PR_SHA"; seeds=1; count=3000;;
+            schedule) cand=all-changes; seeds=1-3; count=3000;;
+            *) cand="$INPUT_REF"; seeds="$INPUT_SEEDS"; count="$INPUT_COUNT";;
+          esac
+          echo "candidate=$cand" >> "$GITHUB_OUTPUT"
+          echo "seeds=$seeds" >> "$GITHUB_OUTPUT"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the candidate
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.refs.outputs.candidate }}
+          path: cand
+          fetch-depth: 0
+
+      - name: Find the baseline (upstream/master at the merge base)
+        id: base
+        working-directory: cand
+        run: |
+          git fetch --quiet "$UPSTREAM" master
+          base=$(git merge-base HEAD FETCH_HEAD)
+          git worktree add --quiet ../base "$base"
+          echo "candidate $(git rev-parse HEAD), baseline $base (upstream/master is $(git rev-parse FETCH_HEAD))"
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+          echo "cand=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Check out bench-tools
+        uses: actions/checkout@v7
+        with:
+          ref: bench-tools
+          path: tools
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q autoconf automake libtool g++ make libexpat1-dev zlib1g-dev liblz4-dev
+
+      - name: Cache the baseline binaries
+        id: cache-base
+        uses: actions/cache@v6
+        with:
+          path: base-bin
+          key: overpass-bin-${{ steps.base.outputs.sha }}-v1
+
+      - name: Build
+        env:
+          BASE_CACHED: ${{ steps.cache-base.outputs.cache-hit }}
+        run: |
+          build() {  # build SRC_CHECKOUT OUT_BIN TARGET...
+            local src=$1 out=$2; shift 2
+            (cd "$src/src" && mkdir -p m4 && autoreconf -i > /dev/null 2>&1)
+            mkdir -p "$src/build"
+            (cd "$src/build" && ../src/configure CXXFLAGS="-O2" --enable-lz4 > /dev/null \
+              && make -j"$(nproc)" "$@" > make.log 2>&1) || { tail -50 "$src/build/make.log"; exit 1; }
+            mkdir -p "$out"
+            for t in "$@"; do cp "$src/build/$t" "$out/"; done
+          }
+          [ "$BASE_CACHED" = true ] || build base base-bin bin/osm3s_query bin/update_database
+          build cand cand-bin bin/osm3s_query
+          ls -l base-bin cand-bin
+
+      - name: Run
+        env:
+          SEEDS: ${{ steps.refs.outputs.seeds }}
+          COUNT: ${{ steps.refs.outputs.count }}
+        run: |
+          set -o pipefail
+          case "$SEEDS" in *-*) seeds=$(seq "${SEEDS%-*}" "${SEEDS#*-}");; *) seeds=$(tr , ' ' <<< "$SEEDS");; esac
+          rc=0
+          for s in $seeds; do
+            echo "::group::data seed $s"
+            python3 tools/bench/globe/globe.py gen --seed "$s" --out "globe-$s.osm"
+            mkdir -p "db-$s"
+            base-bin/update_database --db-dir="db-$s/" --meta < "globe-$s.osm" > /dev/null
+            python3 tools/bench/globe/globe.py run --seed "$s" --a base-bin --b cand-bin --db "db-$s" \
+              --count "$COUNT" --jobs "$(nproc)" --out-dir failures 2>&1 | tee -a globe.txt || rc=1
+            echo "::endgroup::"
+          done
+          exit $rc
+
+      - name: Summary
+        if: always()
+        run: |
+          [ -f globe.txt ] || exit 0
+          {
+            echo "### globe.py: ${{ steps.base.outputs.cand }} against upstream/master at ${{ steps.base.outputs.sha }}"
+            echo
+            echo '```'
+            cat globe.txt | head -200
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload failures
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: globe-failures
+          path: failures/
+          if-no-files-found: ignore
