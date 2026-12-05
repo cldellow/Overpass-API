@@ -85,8 +85,36 @@ std::map< Uint32_Index, std::vector< Node_Skeleton > > small_way_members
 Way_Geometry_Store::Way_Geometry_Store
     (const std::map< Uint31_Index, std::vector< Way_Skeleton > >& ways, const Statement& query, Resource_Manager& rman)
 {
+  std::map< Uint31_Index, std::vector< Way_Skeleton > > uncached;
+  const std::map< Uint31_Index, std::vector< Way_Skeleton > >* to_build = &ways;
+  if (rman.get_desired_timestamp() == NOW)
+  {
+    // Build only the ways this query hasn't built yet.
+    cache = &rman.way_geometry_cache;
+    bool any_cached = false;
+    for (auto it = ways.begin(); it != ways.end() && !any_cached && !cache->empty(); ++it)
+    {
+      for (auto it2 = it->second.begin(); it2 != it->second.end() && !any_cached; ++it2)
+        any_cached = it2->geometry.empty() && cache->find(it2->id.val()) != cache->end();
+    }
+    if (any_cached)
+    {
+      for (auto it = ways.begin(); it != ways.end(); ++it)
+      {
+        for (auto it2 = it->second.begin(); it2 != it->second.end(); ++it2)
+        {
+          if (it2->geometry.empty() && cache->find(it2->id.val()) == cache->end())
+            uncached[it->first].push_back(*it2);
+        }
+      }
+      to_build = &uncached;
+    }
+  }
+  if (to_build->empty())
+    return;
+
   // Retrieve all nodes referred by the ways.
-  std::map< Uint32_Index, std::vector< Node_Skeleton > > way_members_ = small_way_members(&query, rman, ways);
+  std::map< Uint32_Index, std::vector< Node_Skeleton > > way_members_ = small_way_members(&query, rman, *to_build);
 
   // Order node ids by id.
   for (std::map< Uint32_Index, std::vector< Node_Skeleton > >::iterator it = way_members_.begin();
@@ -97,6 +125,24 @@ Way_Geometry_Store::Way_Geometry_Store
       nodes.push_back(Node(iit->id, it->first.val(), iit->ll_lower));
   }
   sort(nodes.begin(), nodes.end(), Node_Comparator_By_Id());
+
+  if (!cache)
+    return;
+  for (auto it = to_build->begin(); it != to_build->end(); ++it)
+  {
+    for (auto it2 = it->second.begin(); it2 != it->second.end() &&
+        rman.way_geometry_cache_bytes < rman.geometry_cache_limit(); ++it2)
+    {
+      if (!it2->geometry.empty())
+        continue;
+      std::vector< Quad_Coord > geometry = make_geometry(*it2, nodes);
+      if (!geometry.empty())
+      {
+        rman.way_geometry_cache_bytes += 64 + 8*geometry.size();
+        rman.way_geometry_cache[it2->id.val()].swap(geometry);
+      }
+    }
+  }
 }
 
 
@@ -116,10 +162,15 @@ Way_Geometry_Store::Way_Geometry_Store
 
 std::vector< Quad_Coord > Way_Geometry_Store::get_geometry(const Way_Skeleton& way) const
 {
-  if (way.geometry.empty())
-    return make_geometry(way, nodes);
-  else
+  if (!way.geometry.empty())
     return way.geometry;
+  if (cache)
+  {
+    auto it = cache->find(way.id.val());
+    if (it != cache->end())
+      return it->second;
+  }
+  return make_geometry(way, nodes);
 }
 
 
