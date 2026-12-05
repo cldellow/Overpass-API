@@ -85,16 +85,65 @@ std::map< Uint32_Index, std::vector< Node_Skeleton > > small_way_members
 Way_Geometry_Store::Way_Geometry_Store
     (const std::map< Uint31_Index, std::vector< Way_Skeleton > >& ways, const Statement& query, Resource_Manager& rman)
 {
-  // Retrieve all nodes referred by the ways.
-  std::map< Uint32_Index, std::vector< Node_Skeleton > > way_members_ = small_way_members(&query, rman, ways);
-
-  // Order node ids by id.
+  if (rman.get_desired_timestamp() != NOW)
+  {
+    std::map< Uint32_Index, std::vector< Node_Skeleton > > way_members_ = small_way_members(&query, rman, ways);
   for (std::map< Uint32_Index, std::vector< Node_Skeleton > >::iterator it = way_members_.begin();
       it != way_members_.end(); ++it)
   {
     for (std::vector< Node_Skeleton >::const_iterator iit = it->second.begin();
         iit != it->second.end(); ++iit)
       nodes.push_back(Node(iit->id, it->first.val(), iit->ll_lower));
+  }
+    sort(nodes.begin(), nodes.end(), Node_Comparator_By_Id());
+    return;
+  }
+
+  // Take the nodes this query has already loaded from the cache, and read only the others.
+  std::vector< Node::Id_Type > ids = small_way_nd_ids(ways);
+  std::vector< Node::Id_Type > missing;
+  for (std::vector< Node::Id_Type >::const_iterator it = ids.begin(); it != ids.end(); ++it)
+  {
+    auto cached = rman.node_coord_cache.find(it->val());
+    if (cached == rman.node_coord_cache.end())
+      missing.push_back(*it);
+    else
+      nodes.push_back(Node(*it, cached->second.first, cached->second.second));
+  }
+
+  if (!missing.empty())
+  {
+    std::map< Uint31_Index, std::vector< Way_Skeleton > > missing_ways;
+    for (auto it = ways.begin(); it != ways.end(); ++it)
+    {
+      for (auto it2 = it->second.begin(); it2 != it->second.end(); ++it2)
+      {
+        for (auto nd = it2->nds.begin(); nd != it2->nds.end(); ++nd)
+        {
+          if (std::binary_search(missing.begin(), missing.end(), *nd))
+          {
+            missing_ways[it->first].push_back(*it2);
+            break;
+          }
+        }
+      }
+    }
+    Request_Context context(&query, rman);
+    std::map< Uint32_Index, std::vector< Node_Skeleton > > loaded = collect_items_range< Uint32_Index, Node_Skeleton >(
+        context, small_way_nd_indices< Way_Skeleton >(&query, rman, missing_ways.begin(), missing_ways.end()),
+        Id_Predicate< Node_Skeleton >(missing)).current;
+    for (auto it = loaded.begin(); it != loaded.end(); ++it)
+    {
+      for (auto iit = it->second.begin(); iit != it->second.end(); ++iit)
+      {
+        nodes.push_back(Node(iit->id, it->first.val(), iit->ll_lower));
+        if (rman.node_coord_cache_bytes < rman.geometry_cache_limit())
+        {
+          rman.node_coord_cache[iit->id.val()] = std::make_pair(it->first.val(), iit->ll_lower);
+          rman.node_coord_cache_bytes += 48;
+        }
+      }
+    }
   }
   sort(nodes.begin(), nodes.end(), Node_Comparator_By_Id());
 }
