@@ -513,5 +513,13 @@
   "old": "  if (!(std::abs(value) <= 360))",
   "new": "  if (!(std::abs(value) <= 1e9))",
   "note": "equivalent on every value Overpass prints: coordinates, centres and bounds are all within 360, where both guards take the same path; the old guard only misprints values above about 1e8"
+ },
+ {
+  "commit": "d1affa3",
+  "subject": "JSON and XML output: write each element to std::cout in one call",
+  "file": "src/overpass_api/output_formats/output_buffer.h",
+  "old": "  Output_Buffer& operator<<(const Xml_Escaped& e) { append_xml_escaped(buf, e.s); appended(); return *this; }",
+  "new": "  Output_Buffer& operator<<(const Xml_Escaped& e) { buf.append(e.s); appended(); return *this; }",
+  "note": "appends XML tag keys, values, roles and user names without escaping them"
  }
 ]
