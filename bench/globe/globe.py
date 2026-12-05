@@ -227,7 +227,7 @@ def points_around(rnd, lat, lon, span_lat, span_lon, count):
     return pts
 
 
-def generate(seed, n_ways=3000, n_rels=300, n_nodes=1000):
+def generate(seed, partial_ways=False, n_ways=3000, n_rels=300, n_nodes=1000):
     rnd = random.Random(f'globe-data-{seed}')
     data = Data()
     nid = 1
@@ -256,7 +256,10 @@ def generate(seed, n_ways=3000, n_rels=300, n_nodes=1000):
         refs = [add_node(p) for p in pts]
         if len(refs) == 1:
             refs.append(refs[0])
-        if rnd.random() < 0.02:  # one node missing as well
+        # One node missing as well. Off by default: upstream drops such a way from bbox
+        # results (make_geometry gives up on a missing node), while index-based fast paths keep
+        # it, a known and accepted difference that would hide everything else.
+        if rnd.random() < 0.02 and partial_ways:
             refs.insert(rnd.randrange(len(refs) + 1), MISSING_NODE + wid)
         data.ways[wid] = refs
 
@@ -409,7 +412,8 @@ def query(seed, query_seed, index, data):
         else:
             body = f'node({box});{out}'
         return head + body, 'bbox-' + how
-    # around: a point at a tile corner or on an object, with a radius from 1 m to 3,000 km.
+    # around: a point at a tile corner or on an object, with a radius from 1 m to 500 km
+    # (upstream enumerates the index cells under the circle: 1,200 km takes seconds even here).
     pts, tile = anchor(rnd, data)
     if tile and rnd.random() < 0.5:
         ts, tw, tn, te = tile
@@ -417,7 +421,7 @@ def query(seed, query_seed, index, data):
     else:
         lat, lon = rnd.choice(pts)
     lat, lon = clamp_lat(lat + eps(rnd)), clamp_lon(lon + eps(rnd))
-    radius = 10 ** rnd.uniform(0, 6.5)
+    radius = 10 ** rnd.uniform(0, 5.7)
     typ = rnd.choice(['way', 'way', 'rel', 'node', 'nwr'])
     return f'{head}{typ}(around:{fmt(radius)},{fmt(lat)},{fmt(lon)});{out}', 'around'
 
@@ -445,7 +449,7 @@ def run_one(bindir, db, text, timeout):
 
 
 def cmd_run(args):
-    data = generate(args.seed)
+    data = generate(args.seed, args.partial_ways)
     print(describe(data), flush=True)
     jobs = list(range(args.start, args.start + args.count))
     verdicts = collections.Counter()
@@ -497,9 +501,13 @@ def main():
     sub = p.add_subparsers(dest='cmd', required=True)
     g = sub.add_parser('gen', help='write the data as OSM XML')
     g.add_argument('--seed', type=int, default=1)
+    g.add_argument('--partial-ways', action='store_true',
+                   help='also give 2%% of ways one missing node (pass to gen, run and show alike)')
     g.add_argument('--out', required=True)
     r = sub.add_parser('run', help='run queries on two builds and compare')
     r.add_argument('--seed', type=int, default=1, help='data seed, as given to gen')
+    r.add_argument('--partial-ways', action='store_true',
+                   help='also give 2%% of ways one missing node (pass to gen, run and show alike)')
     r.add_argument('--query-seed', type=int, default=1)
     r.add_argument('--a', required=True, help='bin directory of the baseline')
     r.add_argument('--b', required=True, help='bin directory of the build under test')
@@ -512,17 +520,19 @@ def main():
     r.add_argument('--print-failures', type=int, default=20)
     s = sub.add_parser('show', help='print query N')
     s.add_argument('--seed', type=int, default=1)
+    s.add_argument('--partial-ways', action='store_true',
+                   help='also give 2%% of ways one missing node (pass to gen, run and show alike)')
     s.add_argument('--query-seed', type=int, default=1)
     s.add_argument('index', type=int, nargs='+')
     args = p.parse_args()
     if args.cmd == 'gen':
-        data = generate(args.seed)
+        data = generate(args.seed, args.partial_ways)
         with open(args.out, 'w') as f:
             write_osm(data, f)
         print(describe(data))
         return 0
     if args.cmd == 'show':
-        data = generate(args.seed)
+        data = generate(args.seed, args.partial_ways)
         for i in args.index:
             text, mode = query(args.seed, args.query_seed, i, data)
             print(f'{i} ({mode}): {text}')

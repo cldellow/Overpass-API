@@ -327,6 +327,11 @@ python3 bench/globe/globe.py run --seed 1 --a UPSTREAM/build/bin --b NEW/build/b
 python3 bench/globe/globe.py show --seed 1 17   # print query 17
 ```
 
+Ways missing some but not all of their nodes are opt-in (`--partial-ways`, passed to `gen`, `run`
+and `show` alike): upstream drops such a way from bbox results, because it can't build its
+geometry, while index-based fast paths keep it. That difference is known and accepted, and it would
+otherwise drown out everything else.
+
 The `globe` workflow on `master` runs this on demand: dispatch it with the branch to test, e.g.
 `gh workflow run globe.yml -R cldellow/Overpass-API -f ref=BRANCH`. The baseline is
 `upstream/master` at the candidate's merge base.
