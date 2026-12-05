@@ -309,6 +309,28 @@ python3 bench/props/mutate.py --src ALL_CHANGES --build ALL_CHANGES/build \
 - **Time:** a rebuild plus a `props.py` run per mutant, so a few minutes each.
 
 
+## A synthetic whole-world database (`globe/globe.py`)
+
+The Nova Scotia extract only covers a few small index tiles, so code that handles large ways,
+compound tiles, the antimeridian or the poles never meets the data it needs there. `globe.py`
+generates a seeded world (about 10,000 nodes, 3,000 ways and 300 relations): ways of every tile
+size from one cell up to the world tile, many placed inside a tile and close to its edges, ways
+crossing the antimeridian, data near the poles, and ways with missing nodes. Its queries are
+bbox and `around` filters aimed at tile edges, objects and the extremes of the map, run on two
+builds against the same database and compared byte for byte. The data is generated, not taken
+from OSM, so queries and outputs can be printed and shared.
+
+```bash
+python3 bench/globe/globe.py gen --seed 1 --out globe.osm
+UPSTREAM/build/bin/update_database --db-dir=db/ --meta < globe.osm
+python3 bench/globe/globe.py run --seed 1 --a UPSTREAM/build/bin --b NEW/build/bin --db db --count 3000
+python3 bench/globe/globe.py show --seed 1 17   # print query 17
+```
+
+The `globe` workflow on `master` runs this on demand: dispatch it with the branch to test, e.g.
+`gh workflow run globe.yml -R cldellow/Overpass-API -f ref=BRANCH`. The baseline is
+`upstream/master` at the candidate's merge base.
+
 ## A database with history
 
 **From a full-history extract** (`.osh.pbf`): import it directly. `--keep-attic` includes the
