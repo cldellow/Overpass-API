@@ -245,6 +245,16 @@ python3 bench/props/props.py --seeds 7 --show
   Region comparisons leave out elements that come within one unit of the boundary without being
   clearly inside, since the geometry tests round crossing points from one end of a segment:
   for those, upstream's result can depend on vertex order and on where tiles cut the segments.
+- **Statement and constraint agree:** a filter that is the only clause of a statement
+  (`way(bn.n)`, `node(bbox)`, `rel(id:...)`, ...) runs as that filter's own statement; with a
+  second clause it runs as a constraint of a query statement, which is separate code. `(if:1)`
+  keeps every element and adds no ranges or keys, so `t F;` and `t F(if:1);` must return the same
+  elements (`props/standalone.py`, check names starting with `(if:1)`). Every filter with its own
+  statement is covered, for each element type it parses with: ids, bbox, `poly:`, `around` a point
+  and a set, `area`, `pivot`, `uid`, `user`, relation members with and without a role, `bn` (with
+  and without a role), `bw`, `br`, `w`, and `newer` for relations (for other types, and `changed`
+  for all, the statement can't stand alone). With `--history-import-bin`, the same checks also run
+  at three dates.
 - **History:** with `--history-import-bin BETTER_IMPORTS/build/bin`, each seed also gets a history
   database: the seed's data as version 1 in 2019, then three rounds of edits in 2020-2022 (nodes
   moved, some by a single unit; tags changed; nodes and ways deleted and created; way node lists
