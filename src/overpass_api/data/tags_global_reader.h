@@ -20,6 +20,7 @@
 #define DE__OSM3S___OVERPASS_API__DATA__TAGS_GLOBAL_READER_H
 
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <vector>
@@ -289,6 +290,8 @@ void filter_id_list(
     Iterator begin, Iterator end, const Key_Regex& key_regex, const Val_Regex& val_regex,
     bool limit_size)
 {
+  if (filtered && new_ids.empty())
+    return;
   std::vector< std::pair< Id_Type, Uint31_Index > > old_ids;
   old_ids.swap(new_ids);
 
@@ -318,6 +321,8 @@ void filter_id_list(
     std::vector< Id_Type >& new_ids, bool& filtered,
     Iterator begin, Iterator end, const Key_Regex& key_regex, const Val_Regex& val_regex)
 {
+  if (filtered && new_ids.empty())
+    return;
   std::vector< Id_Type > old_ids;
   old_ids.swap(new_ids);
 
@@ -361,7 +366,28 @@ void filter_id_list(
 class Statement;
 
 
-template< typename Skeleton, typename Id_Type >
+// The global tag index stores coarse indices (multiples of 0x100): keep ids whose cell overlaps ranges.
+template< typename Id_Type, typename Index >
+void keep_ids_inside(std::vector< std::pair< Id_Type, Uint31_Index > >& ids, const Ranges< Index >* ranges)
+{
+  if (!ranges)
+    return;
+  Ranges< Index > sorted = *ranges;
+  sorted.sort();
+  std::vector< std::pair< Index, Index > > bounds;
+  for (auto it = sorted.begin(); it != sorted.end(); ++it)
+    bounds.push_back({ it.lower_bound(), it.upper_bound() });
+  ids.erase(std::remove_if(ids.begin(), ids.end(), [&bounds](const std::pair< Id_Type, Uint31_Index >& id)
+  {
+    Index idx(id.second.val());
+    auto b = std::upper_bound(bounds.begin(), bounds.end(), idx,
+        [](const Index& x, const std::pair< Index, Index >& r) { return x < r.second; });
+    return b == bounds.end() || !(b->first < Index(idx.val() + 0x100));
+  }), ids.end());
+}
+
+
+template< typename Skeleton, typename Id_Type, typename Index >
 std::vector< std::pair< Id_Type, Uint31_Index > > collect_ids(
     const std::vector< std::string >& keys,
     const std::vector< std::pair< std::string, std::string > >& key_values,
@@ -369,7 +395,8 @@ std::vector< std::pair< Id_Type, Uint31_Index > > collect_ids(
     const std::vector< std::pair< Regular_Expression*, Regular_Expression* > >& regkey_regexes,
     const File_Properties& file_prop, const File_Properties& attic_file_prop,
     Resource_Manager& rman, const Statement& stmt,
-    uint64 timestamp, Query_Filter_Strategy check_keys_late, bool& result_valid)
+    uint64 timestamp, Query_Filter_Strategy check_keys_late, bool& result_valid,
+    const Ranges< Index >* spatial_ranges)
 {
   if (key_values.empty() && keys.empty() && key_regexes.empty() && regkey_regexes.empty())
     return std::vector< std::pair< Id_Type, Uint31_Index > >();
@@ -397,6 +424,7 @@ std::vector< std::pair< Id_Type, Uint31_Index > > collect_ids(
           Trivial_Regex(), Trivial_Regex(), check_keys_late == prefer_ranges || check_keys_late == ids_useful);
       if (!filtered)
         return new_ids;
+      keep_ids_inside(new_ids, spatial_ranges);
     }
     else
       filter_id_list(new_ids, filtered, collect_attic_kv(kvit, timestamp, tags_db, *attic_tags_db.obj));
@@ -417,6 +445,7 @@ std::vector< std::pair< Id_Type, Uint31_Index > > collect_ids(
             Trivial_Regex(), Trivial_Regex(), check_keys_late == ids_useful);
         if (!filtered)
           return new_ids;
+        keep_ids_inside(new_ids, spatial_ranges);
       }
       else
 	filter_id_list(new_ids, filtered, collect_attic_k(kit, timestamp, tags_db, *attic_tags_db.obj));
@@ -436,6 +465,7 @@ std::vector< std::pair< Id_Type, Uint31_Index > > collect_ids(
             Trivial_Regex(), *krit->second, check_keys_late == ids_useful);
         if (!filtered)
           return new_ids;
+        keep_ids_inside(new_ids, spatial_ranges);
       }
       else
 	filter_id_list(new_ids, filtered, collect_attic_kregv(krit, timestamp, tags_db, *attic_tags_db.obj));
@@ -455,6 +485,7 @@ std::vector< std::pair< Id_Type, Uint31_Index > > collect_ids(
             *it->first, *it->second, check_keys_late == ids_useful);
         if (!filtered)
           return new_ids;
+        keep_ids_inside(new_ids, spatial_ranges);
       }
       else
 	filter_id_list(new_ids, filtered, collect_attic_regkregv< Skeleton, Id_Type >(
@@ -771,7 +802,7 @@ void progress_1(
     const std::vector< std::pair< Regular_Expression*, Regular_Expression* > >& regkey_nregexes,
     Id_Constraint< Id_Type >& ids, std::vector< Index >& range_vec,
     uint64 timestamp, Query_Filter_Strategy& check_keys_late,
-    Resource_Manager& rman, const Statement& stmt)
+    Resource_Manager& rman, const Statement& stmt, const Ranges< Index >* spatial_ranges)
 {
   File_Properties* file_prop = current_global_tags_file_properties< Skeleton >();
   File_Properties* attic_file_prop = attic_global_tags_file_properties< Skeleton >();
@@ -784,9 +815,10 @@ void progress_1(
   {
     bool result_valid = true;
     std::vector< std::pair< Id_Type, Uint31_Index > > id_idxs =
-        collect_ids< Skeleton, Id_Type >(
+        collect_ids< Skeleton, Id_Type, Index >(
             keys, key_values, key_regexes, regkey_regexes,
-            *file_prop, *attic_file_prop, rman, stmt, timestamp, check_keys_late, result_valid);
+            *file_prop, *attic_file_prop, rman, stmt, timestamp, check_keys_late, result_valid,
+            spatial_ranges);
     if (check_keys_late == ids_useful && !result_valid)
       check_keys_late = prefer_ranges;
     ids.invert = !result_valid;
