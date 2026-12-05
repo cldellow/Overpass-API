@@ -35,9 +35,10 @@ template< typename Index, typename Id_Type >
 struct Meta_Collector
 {
 public:
+  // With only_items, get answers only for the elements of items: other metadata is skipped unread.
   template< typename Object >
   Meta_Collector(const std::map< Index, std::vector< Object > >& items,
-      Transaction& transaction, const File_Properties* meta_file_prop = 0);
+      Transaction& transaction, const File_Properties* meta_file_prop = 0, bool only_items = false);
 
   Meta_Collector(const Ranges< Index >& used_ranges,
       Transaction& transaction, const File_Properties* meta_file_prop = 0);
@@ -68,8 +69,11 @@ private:
   Index* current_index;
   Index* last_index;
   std::set< OSM_Element_Metadata_Skeleton< Id_Type > > current_objects;
+  // Sorted ids per index when only_items is set, else empty.
+  std::map< Index, std::vector< Id_Type > > wanted_ids;
 
   void update_current_objects(const Index&);
+  void collect_current_index();
 };
 
 
@@ -105,13 +109,23 @@ template< typename Index, typename Id_Type >
 template< typename Object >
 Meta_Collector< Index, Id_Type >::Meta_Collector
     (const std::map< Index, std::vector< Object > >& items,
-     Transaction& transaction, const File_Properties* meta_file_prop)
+     Transaction& transaction, const File_Properties* meta_file_prop, bool only_items)
   : meta_db(0), db_it(0), range_it(0), current_index(0), last_index(0)
 {
   if (!meta_file_prop)
     return;
 
   generate_index_query(used_indices, items);
+  if (only_items)
+  {
+    for (auto it = items.begin(); it != items.end(); ++it)
+    {
+      std::vector< Id_Type >& ids = wanted_ids[it->first];
+      for (auto it2 = it->second.begin(); it2 != it->second.end(); ++it2)
+        ids.push_back(it2->id);
+      std::sort(ids.begin(), ids.end());
+    }
+  }
   meta_db = new Block_Backend< Index, OSM_Element_Metadata_Skeleton< Id_Type >, typename std::set< Index >::const_iterator >
       (transaction.data_index(meta_file_prop));
 
@@ -160,11 +174,7 @@ void Meta_Collector< Index, Id_Type >::reset()
 
     if (!(*db_it == meta_db->discrete_end()))
       current_index = new Index(db_it->index());
-    while (!(*db_it == meta_db->discrete_end()) && (*current_index == db_it->index()))
-    {
-      current_objects.insert(db_it->object());
-      ++(*db_it);
-    }
+    collect_current_index();
   }
   else
   {
@@ -183,6 +193,37 @@ void Meta_Collector< Index, Id_Type >::reset()
 
 
 template< typename Index, typename Id_Type >
+void Meta_Collector< Index, Id_Type >::collect_current_index()
+{
+  if (wanted_ids.empty())
+  {
+    while (!(*db_it == meta_db->discrete_end()) && (*current_index == db_it->index()))
+    {
+      current_objects.insert(db_it->object());
+      ++(*db_it);
+    }
+    return;
+  }
+
+  // Metadata records have a fixed size and start with the element's id: test that in place.
+  auto wanted_it = wanted_ids.find(*current_index);
+  while (!(*db_it == meta_db->discrete_end()) && (*current_index == db_it->index()))
+  {
+    if (wanted_it != wanted_ids.end())
+    {
+      for (const uint8* ptr = db_it->objects_begin(); ptr < db_it->objects_end();
+          ptr += OSM_Element_Metadata_Skeleton< Id_Type >::size_of((void*)ptr))
+      {
+        if (std::binary_search(wanted_it->second.begin(), wanted_it->second.end(), Id_Type((void*)ptr)))
+          current_objects.insert(OSM_Element_Metadata_Skeleton< Id_Type >((void*)ptr));
+      }
+    }
+    db_it->skip_index();
+  }
+}
+
+
+template< typename Index, typename Id_Type >
 void Meta_Collector< Index, Id_Type >::update_current_objects(const Index& index)
 {
   current_objects.clear();
@@ -195,11 +236,7 @@ void Meta_Collector< Index, Id_Type >::update_current_objects(const Index& index
       ++(*db_it);
     if (!(*db_it == meta_db->discrete_end()))
       *current_index = db_it->index();
-    while (!(*db_it == meta_db->discrete_end()) && (*current_index == db_it->index()))
-    {
-      current_objects.insert(db_it->object());
-      ++(*db_it);
-    }
+    collect_current_index();
   }
   else if (range_it)
   {
