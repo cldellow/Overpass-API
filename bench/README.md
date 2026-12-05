@@ -332,9 +332,11 @@ and `show` alike): upstream drops such a way from bbox results, because it can't
 geometry, while index-based fast paths keep it. That difference is known and accepted, and it would
 otherwise drown out everything else.
 
-The `globe` workflow on `master` runs this on demand: dispatch it with the branch to test, e.g.
-`gh workflow run globe.yml -R cldellow/Overpass-API -f ref=BRANCH`. The baseline is
-`upstream/master` at the candidate's merge base.
+The `globe` workflow on `master` runs this (one data seed, 3,000 queries) on every PR into
+`master` that touches `src/`, daily on `all-changes` with three seeds, and on demand:
+`gh workflow run globe.yml -R cldellow/Overpass-API -f ref=BRANCH` (also `-f seeds=1-3 -f
+count=3000`). The baseline is `upstream/master` at the candidate's merge base. A run takes about
+8 minutes per seed on a 4-core runner.
 
 ## A database with history
 
