@@ -448,6 +448,102 @@ def run_one(bindir, db, text, timeout):
     return status, body
 
 
+# ---------------------------------------------------------------------------------------------
+# An around oracle: which elements really lie within the radius, on Overpass' sphere.
+
+ARC_TO_METER = 10 * 1000 * 1000 / math.acos(0)
+AROUND = re.compile(r'(node|way|rel|nwr)\(around:([-\d.]+),([-\d.]+),([-\d.]+)\);')
+
+
+def gc_dist(lat1, lon1, lat2, lon2):
+    """Overpass' great_circle_dist (core/geometry.cc)."""
+    if lat1 == lat2 and lon1 == lon2:
+        return 0.0
+    d = math.pi / 180
+    prod = (math.cos((lat2 - lat1) * d)
+            + math.cos(lat1 * d) * math.cos(lat2 * d) * (math.cos((lon2 - lon1) * d) - 1))
+    return math.acos(max(-1.0, min(1.0, prod))) * ARC_TO_METER
+
+
+def _cart(lat, lon):
+    d = math.pi / 180
+    return (math.cos(lat * d) * math.cos(lon * d), math.cos(lat * d) * math.sin(lon * d), math.sin(lat * d))
+
+
+def segment_dist(p, a, b):
+    """Distance from p to the great-circle segment a-b (each (lat, lon)), in metres."""
+    ends = min(gc_dist(*p, *a), gc_dist(*p, *b))
+    ca, cb, cp = _cart(*a), _cart(*b), _cart(*p)
+    n = (ca[1] * cb[2] - ca[2] * cb[1], ca[2] * cb[0] - ca[0] * cb[2], ca[0] * cb[1] - ca[1] * cb[0])
+    norm = math.sqrt(sum(x * x for x in n))
+    if norm < 1e-15:
+        return ends
+    n = tuple(x / norm for x in n)
+    s = sum(x * y for x, y in zip(n, cp))
+    foot = tuple(c - s * x for c, x in zip(cp, n))
+    # The foot lies on the segment when it is between a and b along the great circle.
+    def cross(u, v):
+        return (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+    if sum(x * y for x, y in zip(cross(ca, foot), n)) >= 0 and sum(x * y for x, y in zip(cross(foot, cb), n)) >= 0:
+        return min(ends, abs(math.asin(max(-1.0, min(1.0, s)))) * ARC_TO_METER)
+    return ends
+
+
+def around_truth(data, text, margin=1e-6):
+    """The (kind, id) pairs an around query must return, or None if the query isn't one this
+    oracle knows. Only elements clearly inside (by a relative margin) count, so an element
+    on the boundary is never treated as certainly inside."""
+    m = AROUND.search(text)
+    if not m:
+        return None
+    typ, radius, lat, lon = m.group(1), float(m.group(2)), float(m.group(3)), float(m.group(4))
+    limit = radius * (1 - margin)
+    p = (lat, lon)
+    nodes = {n for n, q in data.nodes.items() if gc_dist(*p, *q) <= limit}
+    ways = set()
+    for w, refs in data.ways.items():
+        pts = [data.nodes[r] for r in refs if r in data.nodes]
+        if len(pts) != len(refs):
+            continue  # upstream drops ways with missing nodes; leave them out of the oracle
+        if any(r in nodes for r in refs) or any(
+                segment_dist(p, a, b) <= limit for a, b in zip(pts, pts[1:])):
+            ways.add(w)
+    rels = {r for r, members in data.rels.items()
+            if any((t == 'node' and ref in nodes) or (t == 'way' and ref in ways) for t, ref in members)}
+    out = set()
+    if typ in ('node', 'nwr'):
+        out |= {('node', n) for n in nodes}
+    if typ in ('way', 'nwr'):
+        out |= {('way', w) for w in ways}
+    if typ in ('rel', 'nwr'):
+        out |= {('relation', r) for r in rels}
+    return out
+
+
+ELEMENT = re.compile(rb'<(node|way|relation) id="(\d+)"')
+
+
+def element_ids(body):
+    return {(k.decode(), int(i)) for k, i in ELEMENT.findall(body)}
+
+
+def closer_to_truth(args, data, text, a, b):
+    """Whether b's answer to an around query is a strict superset of a's that the oracle
+    confirms element by element: a missed elements that lie within the radius and b found
+    some of them, without adding any that don't. Count and skel outputs are re-run as ids."""
+    truth = around_truth(data, text)
+    if truth is None:
+        return False
+    ids_text = re.sub(r'out [a-z ]+;$', 'out ids;', text)
+    if ids_text != text:
+        a = run_one(args.a, args.db, ids_text, args.timeout)
+        b = run_one(args.b, args.db, ids_text, args.timeout)
+        if a[0] != 'ok' or b[0] != 'ok':
+            return False
+    ea, eb = element_ids(a[1]), element_ids(b[1])
+    return ea < eb and eb <= truth
+
+
 def cmd_run(args):
     data = generate(args.seed, args.partial_ways)
     print(describe(data), flush=True)
@@ -465,6 +561,8 @@ def cmd_run(args):
             verdict = 'skipped'
         else:
             verdict = 'same' if a == b else 'different'
+        if verdict == 'different' and mode == 'around' and closer_to_truth(args, data, text, a, b):
+            verdict = 'fixed'
         return i, text, mode, a, b, verdict
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
@@ -472,6 +570,9 @@ def cmd_run(args):
             verdicts[verdict] += 1
             by_mode[mode][verdict] += 1
             statuses[a[0].split(' ')[0]] += 1
+            if verdict == 'fixed':
+                print(f'FIXED {i} ({mode}): {text}\n  the candidate finds elements within the radius '
+                      f'that the baseline misses, and nothing outside it', flush=True)
             if verdict == 'different':
                 failures.append(i)
                 d = os.path.join(args.out_dir, f'{args.seed}-{args.query_seed}-{i}')

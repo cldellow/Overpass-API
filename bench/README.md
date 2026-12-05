@@ -327,6 +327,13 @@ python3 bench/globe/globe.py run --seed 1 --a UPSTREAM/build/bin --b NEW/build/b
 python3 bench/globe/globe.py show --seed 1 17   # print query 17
 ```
 
+A difference on an `around` query counts as `fixed`, not as a failure, when an oracle confirms it
+element by element: the build under test returns a strict superset of the baseline's elements, and
+every one of them lies within the radius on Overpass' sphere (`count` and `skel` outputs are re-run
+as `ids`). That keeps fixes of upstream bugs, such as `around` circles that reach the antimeridian
+(#305), from failing every run. Any other difference, including one where the build under test
+loses elements, still fails.
+
 Ways missing some but not all of their nodes are opt-in (`--partial-ways`, passed to `gen`, `run`
 and `show` alike): upstream drops such a way from bbox results, because it can't build its
 geometry, while index-based fast paths keep it. That difference is known and accepted, and it would
