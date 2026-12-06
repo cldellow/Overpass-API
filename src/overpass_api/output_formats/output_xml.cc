@@ -21,11 +21,16 @@
 #include "../frontend/basic_formats.h"
 #include "output_xml.h"
 #include "fixed7.h"
+#include "output_buffer.h"
+
+
+static Output_Buffer out;
 
 
 bool Output_XML::write_http_headers()
 {
-  std::cout<<"Content-type: application/osm3s+xml\n";
+  out<<"Content-type: application/osm3s+xml\n";
+  out.flush();
   return true;
 }
 
@@ -33,44 +38,49 @@ bool Output_XML::write_http_headers()
 void Output_XML::write_payload_header
     (const std::string& db_dir, const std::string& timestamp, const std::string& area_timestamp)
 {
-  std::cout<<
+  out<<
   "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<osm version=\"0.6\""
   " generator=\"Overpass API "<<basic_settings().version<<" "<<basic_settings().source_hash.substr(0, 8)<<"\">\n"
   "<note>The data included in this document is from www.openstreetmap.org. "
   "The data is made available under ODbL.</note>\n";
-  std::cout<<"<meta osm_base=\""<<timestamp<<'\"';
+  out<<"<meta osm_base=\""<<timestamp<<'\"';
   if (area_timestamp != "")
-    std::cout<<" areas=\""<<area_timestamp<<"\"";
-  std::cout<<"/>\n\n";
+    out<<" areas=\""<<area_timestamp<<"\"";
+  out<<"/>\n\n";
+  out.flush();
 }
 
 
 void Output_XML::write_footer()
 {
-  std::cout<<"\n</osm>\n";
+  out<<"\n</osm>\n";
+  out.flush();
 }
 
 
 void Output_XML::display_remark(const std::string& text)
 {
-  std::cout<<"<remark> "<<text<<" </remark>\n";
+  out<<"<remark> "<<text<<" </remark>\n";
+  out.flush();
 }
 
 
 void Output_XML::display_error(const std::string& text)
 {
-  std::cout<<"<remark> "<<text<<" </remark>\n";
+  out<<"<remark> "<<text<<" </remark>\n";
+  out.flush();
 }
 
 
 void Output_XML::print_global_bbox(const Bbox_Double& bbox)
 {
-  std::cout<<"  <bounds"
+  out<<"  <bounds"
       " minlat=\""<<Fixed7(bbox.south)<<"\""
       " minlon=\""<<Fixed7(bbox.west)<<"\""
       " maxlat=\""<<Fixed7(bbox.north)<<"\""
       " maxlon=\""<<Fixed7(bbox.east)<<"\""
       "/>\n\n";
+  out.flush();
 }
 
 
@@ -78,11 +88,11 @@ template< typename Id_Type >
 void print_meta_xml(const OSM_Element_Metadata_Skeleton< Id_Type >& meta,
 		    const std::map< uint32, std::string >& users)
 {
-  std::cout<<" version=\""<<meta.version<<"\" timestamp=\""<<iso_string(meta.timestamp)
+  out<<" version=\""<<meta.version<<"\" timestamp=\""<<iso_string(meta.timestamp)
       <<"\" changeset=\""<<meta.changeset<<"\" uid=\""<<meta.user_id<<"\"";
   std::map< uint32, std::string >::const_iterator it = users.find(meta.user_id);
   if (it != users.end())
-    std::cout<<" user=\""<<escape_xml(it->second)<<"\"";
+    out<<" user=\""<<escape_xml(it->second)<<"\"";
 }
 
 
@@ -91,18 +101,18 @@ void prepend_action(const Output_Handler::Feature_Action& action, bool allow_del
   if (action == Output_Handler::keep)
     ;
   else if (action == Output_Handler::show_from)
-    std::cout<<"<action type=\"show_initial\">\n";
+    out<<"<action type=\"show_initial\">\n";
   else if (action == Output_Handler::show_to)
-    std::cout<<"<action type=\"show_final\">\n";
+    out<<"<action type=\"show_final\">\n";
 
   if (allow_delta)
   {
     if (action == Output_Handler::modify)
-      std::cout<<"<action type=\"modify\">\n<old>\n";
+      out<<"<action type=\"modify\">\n<old>\n";
     else if (action == Output_Handler::create)
-      std::cout<<"<action type=\"create\">\n";
+      out<<"<action type=\"create\">\n";
     else if (action == Output_Handler::erase || action == Output_Handler::push_away)
-      std::cout<<"<action type=\"delete\">\n<old>\n";
+      out<<"<action type=\"delete\">\n<old>\n";
   }
 }
 
@@ -113,7 +123,7 @@ void insert_action(const Output_Handler::Feature_Action& action)
     ;
   else if (action == Output_Handler::modify
       || action == Output_Handler::erase || action == Output_Handler::push_away)
-    std::cout<<"</old>\n<new>\n";
+    out<<"</old>\n<new>\n";
 }
 
 
@@ -122,20 +132,20 @@ void append_action(const Output_Handler::Feature_Action& action, bool is_new = f
   if (action == Output_Handler::keep)
     ;
   else if (action == Output_Handler::show_from || action == Output_Handler::show_to)
-    std::cout<<"</action>\n";
+    out<<"</action>\n";
 
   if (allow_delta)
   {
     if (action == Output_Handler::modify)
-      std::cout<<"</new>\n</action>\n";
+      out<<"</new>\n</action>\n";
     else if (action == Output_Handler::create)
-      std::cout<<"</action>\n";
+      out<<"</action>\n";
     else if (action == Output_Handler::erase || action == Output_Handler::push_away)
     {
       if (is_new)
-        std::cout<<"</new>\n</action>\n";
+        out<<"</new>\n</action>\n";
       else
-        std::cout<<"</old>\n</action>\n";
+        out<<"</old>\n</action>\n";
     }
   }
 }
@@ -148,12 +158,12 @@ void print_tags(const std::vector< std::pair< std::string, std::string > >* tags
   {
     if (!inner_tags_printed)
     {
-      std::cout<<">\n";
+      out<<">\n";
       inner_tags_printed = true;
     }
     for (std::vector< std::pair< std::string, std::string > >::const_iterator it = tags->begin();
 	 it != tags->end(); ++it)
-      std::cout<<"    <tag k=\""<<escape_xml(it->first)<<"\" v=\""<<escape_xml(it->second)<<"\"/>\n";
+      out<<"    <tag k=\""<<escape_xml(it->first)<<"\" v=\""<<escape_xml(it->second)<<"\"/>\n";
   }
 }
 
@@ -164,10 +174,10 @@ void print_bounds(const Opaque_Geometry& geometry, Output_Mode mode, bool& inner
   {
     if (!inner_tags_printed)
     {
-      std::cout<<">\n";
+      out<<">\n";
       inner_tags_printed = true;
     }
-    std::cout<<"    <bounds"
+    out<<"    <bounds"
         " minlat=\""<<Fixed7(geometry.south())<<"\""
         " minlon=\""<<Fixed7(geometry.west())<<"\""
         " maxlat=\""<<Fixed7(geometry.north())<<"\""
@@ -178,10 +188,10 @@ void print_bounds(const Opaque_Geometry& geometry, Output_Mode mode, bool& inner
   {
     if (!inner_tags_printed)
     {
-      std::cout<<">\n";
+      out<<">\n";
       inner_tags_printed = true;
     }
-    std::cout<<"    <center"
+    out<<"    <center"
         " lat=\""<<Fixed7(geometry.center_lat())<<"\""
         " lon=\""<<Fixed7(geometry.center_lon())<<"\""
         "/>\n";
@@ -196,7 +206,7 @@ void print_geometry(const Opaque_Geometry& geometry, Output_Mode mode, bool& inn
   {
     if (!inner_tags_printed)
     {
-      std::cout<<">\n";
+      out<<">\n";
       inner_tags_printed = true;
     }
     const std::vector< Opaque_Geometry* >* components = geometry.get_components();
@@ -204,9 +214,9 @@ void print_geometry(const Opaque_Geometry& geometry, Output_Mode mode, bool& inn
     {
       if (*it)
       {
-        std::cout<<indent<<"<group>\n";
+        out<<indent<<"<group>\n";
         print_geometry(**it, mode, inner_tags_printed, indent + "  ");
-        std::cout<<indent<<"</group>\n";
+        out<<indent<<"</group>\n";
       }
     }
   }
@@ -214,12 +224,12 @@ void print_geometry(const Opaque_Geometry& geometry, Output_Mode mode, bool& inn
   {
     if (!inner_tags_printed)
     {
-      std::cout<<">\n";
+      out<<">\n";
       inner_tags_printed = true;
     }
     const std::vector< Point_Double >* line = geometry.get_line_geometry();
     for (std::vector< Point_Double >::const_iterator it = line->begin(); it != line->end(); ++it)
-      std::cout<<indent<<"<vertex"
+      out<<indent<<"<vertex"
           " lat=\""<<Fixed7(it->lat)<<"\""
           " lon=\""<<Fixed7(it->lon)<<"\""
           "/>\n";
@@ -228,30 +238,30 @@ void print_geometry(const Opaque_Geometry& geometry, Output_Mode mode, bool& inn
   {
     if (!inner_tags_printed)
     {
-      std::cout<<">\n";
+      out<<">\n";
       inner_tags_printed = true;
     }
     const std::vector< std::vector< Point_Double > >* linestrings = geometry.get_multiline_geometry();
     for (std::vector< std::vector< Point_Double > >::const_iterator iti = linestrings->begin();
         iti != linestrings->end(); ++iti)
     {
-      std::cout<<indent<<"<linestring>\n";
+      out<<indent<<"<linestring>\n";
       for (std::vector< Point_Double >::const_iterator it = iti->begin(); it != iti->end(); ++it)
-        std::cout<<indent<<"  <vertex"
+        out<<indent<<"  <vertex"
             " lat=\""<<Fixed7(it->lat)<<"\""
             " lon=\""<<Fixed7(it->lon)<<"\""
             "/>\n";
-      std::cout<<indent<<"</linestring>\n";
+      out<<indent<<"</linestring>\n";
     }
   }
   else if ((mode.mode & Output_Mode::GEOMETRY) && geometry.has_center())
   {
     if (!inner_tags_printed)
     {
-      std::cout<<">\n";
+      out<<">\n";
       inner_tags_printed = true;
     }
-    std::cout<<indent<<"<point"
+    out<<indent<<"<point"
         " lat=\""<<Fixed7(geometry.center_lat())<<"\""
         " lon=\""<<Fixed7(geometry.center_lon())<<"\""
         "/>\n";
@@ -260,10 +270,10 @@ void print_geometry(const Opaque_Geometry& geometry, Output_Mode mode, bool& inn
   {
     if (!inner_tags_printed)
     {
-      std::cout<<">\n";
+      out<<">\n";
       inner_tags_printed = true;
     }
-    std::cout<<"    <bounds"
+    out<<"    <bounds"
         " minlat=\""<<Fixed7(geometry.south())<<"\""
         " minlon=\""<<Fixed7(geometry.west())<<"\""
         " maxlat=\""<<Fixed7(geometry.north())<<"\""
@@ -274,10 +284,10 @@ void print_geometry(const Opaque_Geometry& geometry, Output_Mode mode, bool& inn
   {
     if (!inner_tags_printed)
     {
-      std::cout<<">\n";
+      out<<">\n";
       inner_tags_printed = true;
     }
-    std::cout<<indent<<"<center"
+    out<<indent<<"<center"
         " lat=\""<<Fixed7(geometry.center_lat())<<"\""
         " lon=\""<<Fixed7(geometry.center_lon())<<"\""
         "/>\n";
@@ -292,16 +302,16 @@ void print_members(const Way_Skeleton& skel, const Opaque_Geometry& geometry,
   {
     if (!inner_tags_printed)
     {
-      std::cout<<">\n";
+      out<<">\n";
       inner_tags_printed = true;
     }
     for (uint i = 0; i < skel.nds.size(); ++i)
     {
-      std::cout<<"    <nd ref=\""<<skel.nds[i].val()<<"\"";
+      out<<"    <nd ref=\""<<skel.nds[i].val()<<"\"";
       if (geometry.has_faithful_way_geometry() && geometry.way_pos_is_valid(i))
-        std::cout<<" lat=\""<<Fixed7(geometry.way_pos_lat(i))
+        out<<" lat=\""<<Fixed7(geometry.way_pos_lat(i))
             <<"\" lon=\""<<Fixed7(geometry.way_pos_lon(i))<<'\"';
-      std::cout<<"/>\n";
+      out<<"/>\n";
     }
   }
 }
@@ -315,27 +325,27 @@ void print_members(const Relation_Skeleton& skel, const Opaque_Geometry& geometr
   {
     if (!inner_tags_printed)
     {
-      std::cout<<">\n";
+      out<<">\n";
       inner_tags_printed = true;
     }
     for (uint i = 0; i < skel.members.size(); ++i)
     {
       std::map< uint32, std::string >::const_iterator it = roles.find(skel.members[i].role);
-      std::cout<<"    <member type=\""<<member_type_name(skel.members[i].type)
+      out<<"    <member type=\""<<member_type_name(skel.members[i].type)
 	  <<"\" ref=\""<<skel.members[i].ref.val()
 	  <<"\" role=\""<<escape_xml(it != roles.end() ? it->second : "???")<<"\"";
 
       if (skel.members[i].type == Relation_Entry::NODE)
       {
 	if (geometry.has_faithful_relation_geometry() && geometry.relation_pos_is_valid(i))
-          std::cout<<" lat=\""<<Fixed7(geometry.relation_pos_lat(i))
+          out<<" lat=\""<<Fixed7(geometry.relation_pos_lat(i))
               <<"\" lon=\""<<Fixed7(geometry.relation_pos_lon(i))<<'\"';
-        std::cout<<"/>\n";
+        out<<"/>\n";
       }
       else if (skel.members[i].type == Relation_Entry::WAY)
       {
 	if (!geometry.has_faithful_relation_geometry())
-	  std::cout<<"/>\n";
+	  out<<"/>\n";
 	else
 	{
 	  bool has_some_geometry = false;
@@ -343,24 +353,24 @@ void print_members(const Relation_Skeleton& skel, const Opaque_Geometry& geometr
 	    has_some_geometry |= geometry.relation_pos_is_valid(i, j);
 
 	  if (!has_some_geometry)
-	    std::cout<<"/>\n";
+	    out<<"/>\n";
 	  else
 	  {
-            std::cout<<">\n";
+            out<<">\n";
 	    for (uint j = 0; j < geometry.relation_way_size(i); ++j)
 	    {
 	      if (geometry.relation_pos_is_valid(i, j))
-                  std::cout<<"      <nd lat=\""<<Fixed7(geometry.relation_pos_lat(i, j))
+                  out<<"      <nd lat=\""<<Fixed7(geometry.relation_pos_lat(i, j))
                       <<"\" lon=\""<<Fixed7(geometry.relation_pos_lon(i, j))<<"\"/>\n";
               else
-                  std::cout<<"      <nd/>\n";
+                  out<<"      <nd/>\n";
 	    }
-            std::cout<<"    </member>\n";
+            out<<"    </member>\n";
 	  }
 	}
       }
       else
-        std::cout<<"/>\n";
+        out<<"/>\n";
     }
   }
 }
@@ -373,12 +383,12 @@ void print_node(const Node_Skeleton& skel,
       const std::map< uint32, std::string >* users,
       Output_Mode mode)
 {
-  std::cout<<"  <node";
+  out<<"  <node";
   if (mode.mode & Output_Mode::ID)
-    std::cout<<" id=\""<<skel.id.val()<<'\"';
+    out<<" id=\""<<skel.id.val()<<'\"';
   if ((mode.mode & (Output_Mode::COORDS | Output_Mode::GEOMETRY | Output_Mode::BOUNDS | Output_Mode::CENTER))
       && geometry.has_center())
-    std::cout<<" lat=\""<<Fixed7(geometry.center_lat())
+    out<<" lat=\""<<Fixed7(geometry.center_lat())
         <<"\" lon=\""<<Fixed7(geometry.center_lon())<<'\"';
   if ((mode.mode & (Output_Mode::VERSION | Output_Mode::META)) && meta && users)
     print_meta_xml(*meta, *users);
@@ -386,9 +396,9 @@ void print_node(const Node_Skeleton& skel,
   bool inner_tags_printed = false;
   print_tags(tags, mode, inner_tags_printed);
   if (!inner_tags_printed)
-    std::cout<<"/>\n";
+    out<<"/>\n";
   else
-    std::cout<<"  </node>\n";
+    out<<"  </node>\n";
 }
 
 
@@ -399,9 +409,9 @@ void print_way(const Way_Skeleton& skel,
       const std::map< uint32, std::string >* users,
       Output_Mode mode)
 {
-  std::cout<<"  <way";
+  out<<"  <way";
   if (mode.mode & Output_Mode::ID)
-    std::cout<<" id=\""<<skel.id.val()<<'\"';
+    out<<" id=\""<<skel.id.val()<<'\"';
   if ((mode.mode & (Output_Mode::VERSION | Output_Mode::META)) && meta && users)
     print_meta_xml(*meta, *users);
 
@@ -410,9 +420,9 @@ void print_way(const Way_Skeleton& skel,
   print_members(skel, geometry, mode, inner_tags_printed);
   print_tags(tags, mode, inner_tags_printed);
   if (!inner_tags_printed)
-    std::cout<<"/>\n";
+    out<<"/>\n";
   else
-    std::cout<<"  </way>\n";
+    out<<"  </way>\n";
 }
 
 
@@ -424,9 +434,9 @@ void print_relation(const Relation_Skeleton& skel,
       const std::map< uint32, std::string >* users,
       Output_Mode mode)
 {
-  std::cout<<"  <relation";
+  out<<"  <relation";
   if (mode.mode & Output_Mode::ID)
-    std::cout<<" id=\""<<skel.id.val()<<'\"';
+    out<<" id=\""<<skel.id.val()<<'\"';
   if ((mode.mode & (Output_Mode::VERSION | Output_Mode::META)) && meta && users)
     print_meta_xml(*meta, *users);
 
@@ -436,9 +446,9 @@ void print_relation(const Relation_Skeleton& skel,
     print_members(skel, geometry, *roles, mode, inner_tags_printed);
   print_tags(tags, mode, inner_tags_printed);
   if (!inner_tags_printed)
-    std::cout<<"/>\n";
+    out<<"/>\n";
   else
-    std::cout<<"  </relation>\n";
+    out<<"  </relation>\n";
 }
 
 
@@ -449,16 +459,16 @@ void print_deleted(const std::string& type_name, const Id_Type& id,
       const std::map< uint32, std::string >* users,
       Output_Mode mode)
 {
-  std::cout<<"  <"<<type_name;
+  out<<"  <"<<type_name;
   if (mode.mode & Output_Mode::ID)
-    std::cout<<" id=\""<<id.val()<<'\"';
+    out<<" id=\""<<id.val()<<'\"';
   if (action == Output_Handler::erase)
-    std::cout<<" visible=\"false\"";
+    out<<" visible=\"false\"";
   else
-    std::cout<<" visible=\"true\"";
+    out<<" visible=\"true\"";
   if ((mode.mode & (Output_Mode::VERSION | Output_Mode::META)) && meta && users)
     print_meta_xml(*meta, *users);
-  std::cout<<"/>\n";
+  out<<"/>\n";
 }
 
 
@@ -489,6 +499,7 @@ void Output_XML::print_item(const Node_Skeleton& skel,
   }
 
   append_action(action, new_skel);
+  out.flush();
 }
 
 
@@ -519,6 +530,7 @@ void Output_XML::print_item(const Way_Skeleton& skel,
   }
 
   append_action(action, new_skel);
+  out.flush();
 }
 
 
@@ -550,6 +562,7 @@ void Output_XML::print_item(const Relation_Skeleton& skel,
   }
 
   append_action(action, new_skel);
+  out.flush();
 }
 
 
@@ -561,17 +574,18 @@ void Output_XML::print_item(const Derived_Skeleton& skel,
 {
   prepend_action(action, true);
 
-  std::cout<<"  <"<<skel.type_name;
+  out<<"  <"<<skel.type_name;
   if (mode.mode & Output_Mode::ID)
-    std::cout<<" id=\""<<skel.id.val()<<'\"';
+    out<<" id=\""<<skel.id.val()<<'\"';
 
   bool inner_tags_printed = false;
   print_geometry(geometry, mode, inner_tags_printed, "    ");
   print_tags(tags, mode, inner_tags_printed);
   if (!inner_tags_printed)
-    std::cout<<"/>\n";
+    out<<"/>\n";
   else
-    std::cout<<"  </"<<skel.type_name<<">\n";
+    out<<"  </"<<skel.type_name<<">\n";
 
   append_action(action, false, true);
+  out.flush();
 }
