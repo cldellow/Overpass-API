@@ -48,21 +48,28 @@ Relation_Geometry_Store::Relation_Geometry_Store
       = relation_node_members(context, relations, {}, node_ranges, {}, true);
 
   // Order node ids by id.
-  for (std::map< Uint32_Index, std::vector< Node_Skeleton > >::iterator it = node_members.current.begin();
-      it != node_members.current.end(); ++it)
-  {
-    for (std::vector< Node_Skeleton >::const_iterator iit = it->second.begin();
-        iit != it->second.end(); ++iit)
-      nodes.push_back(Node(iit->id, it->first.val(), iit->ll_lower));
-  }
+  move_to_node_positions(node_members.current, nodes);
   sort(nodes.begin(), nodes.end(), Node_Comparator_By_Id());
 
   Ranges< Uint31_Index > way_ranges(south <= north
       ? calc_parents(node_ranges) : Ranges< Uint31_Index >::global());
 
-  // Retrieve all ways referred by the relations.
+  // Retrieve the ways referred by the relations, except those whose geometry this query already has.
+  // With a bounding box, members outside its ranges must stay without geometry, so don't use it then.
+  std::vector< Way::Id_Type > cached_ids;
+  if (rman.get_desired_timestamp() == NOW && !(south <= north))
+  {
+    way_geometry_cache = &rman.way_geometry_cache;
+    for (auto it = relations.begin(); it != relations.end(); ++it)
+      for (auto it2 = it->second.begin(); it2 != it->second.end(); ++it2)
+        for (auto mit = it2->members.begin(); mit != it2->members.end(); ++mit)
+          if (mit->type == Relation_Entry::WAY && way_geometry_cache->count(mit->ref32().val()))
+            cached_ids.push_back(mit->ref32());
+    std::sort(cached_ids.begin(), cached_ids.end());
+    cached_ids.erase(std::unique(cached_ids.begin(), cached_ids.end()), cached_ids.end());
+  }
   Timeless< Uint31_Index, Way_Skeleton > way_members
-      = relation_way_members(context, relations, {}, way_ranges, {}, true);
+      = relation_way_members(context, relations, {}, way_ranges, cached_ids, true);
 
   way_geometry_store = new Way_Geometry_Store(way_members.current, query, rman);
 
@@ -99,20 +106,14 @@ Relation_Geometry_Store::Relation_Geometry_Store
   auto nodes_by_idx = relation_node_members(context, {}, relations, node_ranges, {}, true);
 
   // Order node ids by id.
-  for (std::map< Uint32_Index, std::vector< Node_Skeleton > >::iterator it = nodes_by_idx.current.begin();
-      it != nodes_by_idx.current.end(); ++it)
-  {
-    for (std::vector< Node_Skeleton >::const_iterator iit = it->second.begin();
-        iit != it->second.end(); ++iit)
-      nodes.push_back(Node(iit->id, it->first.val(), iit->ll_lower));
-  }
-  for (std::map< Uint32_Index, std::vector< Attic< Node_Skeleton > > >::iterator it = nodes_by_idx.attic.begin();
-      it != nodes_by_idx.attic.end(); ++it)
-  {
-    for (std::vector< Attic< Node_Skeleton > >::const_iterator iit = it->second.begin();
-        iit != it->second.end(); ++iit)
-      nodes.push_back(Node(iit->id, it->first.val(), iit->ll_lower));
-  }
+  std::size_t count = 0;
+  for (auto it = nodes_by_idx.current.begin(); it != nodes_by_idx.current.end(); ++it)
+    count += it->second.size();
+  for (auto it = nodes_by_idx.attic.begin(); it != nodes_by_idx.attic.end(); ++it)
+    count += it->second.size();
+  nodes.reserve(count);
+  move_to_node_positions(nodes_by_idx.current, nodes);
+  move_to_node_positions(nodes_by_idx.attic, nodes);
   sort(nodes.begin(), nodes.end(), Node_Comparator_By_Id());
 
   Ranges< Uint31_Index > way_ranges(south <= north
@@ -161,7 +162,7 @@ std::vector< std::vector< Quad_Coord > > Relation_Geometry_Store::get_geometry
   {
     if (it->type == Relation_Entry::NODE)
     {
-      const Node* node = binary_search_for_id(nodes, it->ref);
+      const Node_Position* node = binary_search_for_id(nodes, it->ref);
       if (node == 0 || !matches_bbox(node->index, node->ll_lower_))
         result.push_back(std::vector< Quad_Coord >(1, Quad_Coord(0u, 0u)));
       else
@@ -170,11 +171,18 @@ std::vector< std::vector< Quad_Coord > > Relation_Geometry_Store::get_geometry
     else if (it->type == Relation_Entry::WAY)
     {
       const Way_Skeleton* way = binary_search_for_id(ways, Way_Skeleton::Id_Type(it->ref.val()));
-      if (way == 0)
+      const std::vector< Quad_Coord >* cached = 0;
+      if (way == 0 && way_geometry_cache)
+      {
+        auto found = way_geometry_cache->find(it->ref.val());
+        if (found != way_geometry_cache->end())
+          cached = &found->second;
+      }
+      if (way == 0 && cached == 0)
         result.push_back(std::vector< Quad_Coord >());
       else
       {
-        result.push_back(way_geometry_store->get_geometry(*way));
+        result.push_back(way ? way_geometry_store->get_geometry(*way) : *cached);
         if (result.back().empty())
           ;
         else if (result.back().size() == 1)
