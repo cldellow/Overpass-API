@@ -276,6 +276,7 @@ nobase_dist_HEADERS = \
   overpass_api/osm-backend/tags_global_writer.h\
   overpass_api/osm-backend/tags_updater.h\
   overpass_api/osm-backend/way_updater.h\
+  overpass_api/output_formats/fixed7.h\
   overpass_api/output_formats/output_csv.h\
   overpass_api/output_formats/output_custom.h\
   overpass_api/output_formats/output_json.h\
@@ -366,5 +367,5 @@ EXTRA_DIST = \
 #SUBDIRS = test-bin
 SUBDIRS =
 
-AM_CXXFLAGS = -std=c++11
+AM_CXXFLAGS = -std=c++17
 
