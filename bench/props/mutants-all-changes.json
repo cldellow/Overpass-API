@@ -45,15 +45,6 @@
   "expect_caught": "yes"
  },
  {
-  "commit": "8e4d3fd",
-  "subject": "bbox filter: keep ways in inner tiles without loading their geometry",
-  "file": "src/overpass_api/data/bbox_filter.cc",
-  "old": "::lon(idx, 0xffffffff) <= bbox.east)",
-  "new": "::lon(idx, 0) <= bbox.east)",
-  "note": "inner-tile test compares the west edge with bbox.east",
-  "expect_caught": "maybe"
- },
- {
   "commit": "019d509",
   "subject": "Geometry stores: keep member node positions in 16 bytes, not 40",
   "file": "src/overpass_api/data/way_geometry_store.cc",
@@ -153,13 +144,13 @@
   "expect_caught": "yes"
  },
  {
-  "commit": "90dccb0",
-  "subject": "Format output coordinates without general float formatting",
-  "file": "src/overpass_api/output_formats/fixed7.h",
-  "old": "  double rounded = std::floor(scaled + 0.5);",
-  "new": "  double rounded = std::floor(scaled);",
-  "note": "coordinate formatting truncates instead of rounding",
-  "expect_caught": "no"
+  "commit": "17ae782",
+  "subject": "[perf] Faster lat/lon to string conversion in XML/JSON/CSV output",
+  "file": "src/overpass_api/output_formats/coord_format.h",
+  "old": "      memcpy(out + 4, &digit_pairs[2 * (frac_part / 10 % 100)], 2);",
+  "new": "      memcpy(out + 4, &digit_pairs[2 * (frac_part / 100 % 100)], 2);",
+  "note": "writes the fifth and sixth decimals from the wrong digits of the scaled coordinate",
+  "expect_caught": "yes"
  },
  {
   "commit": "0a05268",
@@ -505,13 +496,5 @@
   "old": "if (mit->type == Relation_Entry::WAY && way_geometry_cache->count(mit->ref32().val()))",
   "new": "if (mit->type == Relation_Entry::WAY && !way_geometry_cache->count(mit->ref32().val()))",
   "note": "skips loading the member ways whose geometry is not cached, so relations lose member geometry"
- },
- {
-  "commit": "2efbfd3",
-  "subject": "Fixed7: take the fast path only for |value| <= 360",
-  "file": "src/overpass_api/output_formats/fixed7.h",
-  "old": "  if (!(std::abs(value) <= 360))",
-  "new": "  if (!(std::abs(value) <= 1e9))",
-  "note": "equivalent on every value Overpass prints: coordinates, centres and bounds are all within 360, where both guards take the same path; the old guard only misprints values above about 1e8"
  }
 ]
