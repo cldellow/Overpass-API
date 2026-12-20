@@ -22,6 +22,9 @@
 #include "../core/datatypes.h"
 #include "../statements/statement.h"
 #include "filenames.h"
+#include <algorithm>
+#include <memory>
+#include <vector>
 
 #include <cstdint>
 
@@ -107,19 +110,61 @@ public:
 
 //-----------------------------------------------------------------------------
 
+/* A one-bit-per-hash-slot filter over a set of ids. It answers "definitely
+   not in the set" with a single bit test, and "maybe in the set" otherwise.
+   It uses about 16 bits per id (at most 16 MiB), so a false "maybe" happens
+   for roughly 6% of absent ids while the cap is not reached. */
+class Id_Bit_Filter
+{
+public:
+  template< typename Id_Type >
+  explicit Id_Bit_Filter(const std::vector< Id_Type >& ids)
+  {
+    unsigned log_bits = 6;
+    while (log_bits < 27 && (uint64(1) << log_bits) < uint64(ids.size())*16)
+      ++log_bits;
+    shift = 64 - log_bits;
+    bits.assign((uint64(1) << log_bits)/64, 0);
+    for (typename std::vector< Id_Type >::const_iterator it = ids.begin(); it != ids.end(); ++it)
+    {
+      uint64 h = slot(it->val());
+      bits[h>>6] |= uint64(1) << (h & 63);
+    }
+  }
+
+  bool maybe_contains(uint64 id) const
+  {
+    uint64 h = slot(id);
+    return (bits[h>>6] >> (h & 63)) & 1;
+  }
+
+private:
+  uint64 slot(uint64 id) const { return (id * 0x9E3779B97F4A7C15ull) >> shift; }
+
+  std::vector< uint64 > bits;
+  unsigned shift;
+};
+
+
 template < class Object >
 class Id_Predicate
 {
 public:
   Id_Predicate(const std::vector< typename Object::Id_Type >& ids_)
-    : ids(ids_) {}
-  bool match(const Object& obj) const { return std::binary_search(ids.begin(), ids.end(), obj.id); }
-  bool match(const Handle< Object >& h) const { return std::binary_search(ids.begin(), ids.end(), h.id()); }
-  bool match(const Handle< Attic< Object > >& h) const { return std::binary_search(ids.begin(), ids.end(), h.id()); }
+    : ids(ids_), filter(std::make_shared< const Id_Bit_Filter >(ids_)) {}
+  bool match(const Object& obj) const { return contains(obj.id); }
+  bool match(const Handle< Object >& h) const { return contains(h.id()); }
+  bool match(const Handle< Attic< Object > >& h) const { return contains(h.id()); }
   bool possible() const { return !ids.empty(); }
 
 private:
+  // Most candidates are not in ids, so the filter rejects them before the
+  // binary search; the binary search keeps the answer exact.
+  bool contains(const typename Object::Id_Type& id) const
+  { return filter->maybe_contains(id.val()) && std::binary_search(ids.begin(), ids.end(), id); }
+
   const std::vector< typename Object::Id_Type >& ids;
+  std::shared_ptr< const Id_Bit_Filter > filter;
 };
 
 //-----------------------------------------------------------------------------
@@ -146,6 +191,34 @@ inline bool has_a_child_with_id_and_role
   {
     if (it3->type == type && it3->role == role_id &&
         std::binary_search(ids.begin(), ids.end(), it3->ref))
+      return true;
+  }
+  return false;
+}
+
+
+// As above, on a relation's stored form: members are 12 bytes each from byte 16 (a 64-bit ref,
+// then a 32-bit word with the role in its low 24 bits and the type in its high byte).
+inline bool has_a_child_with_id(const void* data, const std::vector< Uint64 >& ids, uint32 type)
+{
+  const uint8* member = (const uint8*)data + 16;
+  for (uint32 i = 0; i < *((const uint32*)data + 1); ++i, member += 12)
+  {
+    if (member[11] == type && std::binary_search(ids.begin(), ids.end(), Uint64(*(const uint64*)member)))
+      return true;
+  }
+  return false;
+}
+
+
+inline bool has_a_child_with_id_and_role
+    (const void* data, const std::vector< Uint64 >& ids, uint32 type, uint32 role_id)
+{
+  const uint8* member = (const uint8*)data + 16;
+  for (uint32 i = 0; i < *((const uint32*)data + 1); ++i, member += 12)
+  {
+    if (member[11] == type && (*(const uint32*)(member + 8) & 0xffffff) == role_id &&
+        std::binary_search(ids.begin(), ids.end(), Uint64(*(const uint64*)member)))
       return true;
   }
   return false;
@@ -192,7 +265,7 @@ public:
   bool match(const Relation_Skeleton& obj) const
   { return has_a_child_with_id(obj, ids, child_type); }
   bool match(const Handle< Relation_Skeleton >& h) const
-  { return has_a_child_with_id(h.object(), ids, child_type); }
+  { return has_a_child_with_id(h.get_ptr_to_raw(), ids, child_type); }
   bool match(const Handle< Attic< Relation_Skeleton > >& h) const
   { return has_a_child_with_id(h.object(), ids, child_type); }
 
@@ -210,7 +283,7 @@ public:
   bool match(const Relation_Skeleton& obj) const
   { return has_a_child_with_id_and_role(obj, ids, child_type, role_id); }
   bool match(const Handle< Relation_Skeleton >& h) const
-  { return has_a_child_with_id_and_role(h.object(), ids, child_type, role_id); }
+  { return has_a_child_with_id_and_role(h.get_ptr_to_raw(), ids, child_type, role_id); }
   bool match(const Handle< Attic< Relation_Skeleton > >& h) const
   { return has_a_child_with_id_and_role(h.object(), ids, child_type, role_id); }
 

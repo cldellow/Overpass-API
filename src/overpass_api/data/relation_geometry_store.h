@@ -19,6 +19,7 @@
 #ifndef DE__OSM3S___OVERPASS_API__DATA__RELATION_GEOMETRY_STORE_H
 #define DE__OSM3S___OVERPASS_API__DATA__RELATION_GEOMETRY_STORE_H
 
+#include <unordered_map>
 #include "way_geometry_store.h"
 
 #include <map>
@@ -43,9 +44,10 @@ public:
   std::vector< std::vector< Quad_Coord > > get_geometry(const Relation_Skeleton& relation) const;
 
 private:
-  std::vector< Node > nodes;
+  std::vector< Node_Position > nodes;
   std::vector< Way_Skeleton > ways;
   Way_Geometry_Store* way_geometry_store;
+  const std::unordered_map< uint32, std::vector< Quad_Coord > >* way_geometry_cache = 0;
 
   uint32 south;
   uint32 north;

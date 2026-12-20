@@ -93,10 +93,19 @@ struct Block_Backend_Basic_Iterator
   const Block_Backend_Basic_Iterator& operator=(const Block_Backend_Basic_Iterator& rhs);
 
   Block_Backend_Basic_Iterator& operator++();
+  // The current index's remaining objects as raw bytes, for scanning fixed-size objects in place.
+  const uint8* objects_begin() const { return ((uint8*)buffer.ptr) + obj_offset; }
+  const uint8* objects_end() const { return ((uint8*)buffer.ptr) + next_idx_block_offset(); }
+  // Moves to the first object of the next index.
+  void skip_index();
 
   const Index& index()
   {
     return idx_cache.object();
+  }
+  uint8* index_raw() const
+  {
+    return idx_cache.get_ptr_to_raw();
   }
   const Object& object()
   {
@@ -222,6 +231,16 @@ Block_Backend_Basic_Iterator< Index, Object, Idx_Assessor, File_Handle >&
 
 
 template< typename Index, typename Object, typename Idx_Assessor, typename File_Handle >
+void Block_Backend_Basic_Iterator< Index, Object, Idx_Assessor, File_Handle >::skip_index()
+{
+  obj_offset = next_idx_block_offset();
+  while (obj_offset > 0 && obj_offset >= next_idx_block_offset())
+    increment_idx();
+  obj_cache.set_ptr(((uint8*)buffer.ptr) + obj_offset);
+}
+
+
+template< typename Index, typename Object, typename Idx_Assessor, typename File_Handle >
 void Block_Backend_Basic_Iterator< Index, Object, Idx_Assessor, File_Handle >::increment_idx()
 {
   do
@@ -335,10 +354,9 @@ struct Discrete_Idx_Assessor
 
   bool is_relevant(uint8* ptr)
   {
-    Index idx((void*)ptr);
-    while (index_it != index_end && *index_it < idx)
+    while (index_it != index_end && index_it->less((void*)ptr))
       ++index_it;
-    return index_it != index_end && *index_it == idx;
+    return index_it != index_end && index_it->leq((void*)ptr);
   }
 
 private:
@@ -410,10 +428,10 @@ struct Range_Idx_Assessor
 
   bool is_relevant(uint8* ptr)
   {
-    Index idx((void*)ptr);
-    while (index_it != index_end && !(idx < index_it.upper_bound()))
+    // bound.leq(ptr) is !(idx < bound) for the index stored at ptr.
+    while (index_it != index_end && index_it.upper_bound().leq((void*)ptr))
       ++index_it;
-    return index_it != index_end && !(idx < index_it.lower_bound()) && idx < index_it.upper_bound();
+    return index_it != index_end && index_it.lower_bound().leq((void*)ptr);
   }
 
 private:
@@ -521,6 +539,16 @@ struct Block_Backend
 
   Range_Iterator range_begin(const Ranges< TIndex >& arg)
   { return Range_Iterator(file_blocks, arg.begin(), arg.end(), block_size); }
+
+  // From the block index alone: nothing is read or decompressed.
+  uint64 count_blocks(const Ranges< TIndex >& arg)
+  {
+    uint64 count = 0;
+    auto end = file_blocks.template range_end< typename Ranges< TIndex >::Iterator >();
+    for (auto it = file_blocks.range_begin(arg.begin(), arg.end()); !(it == end); ++it)
+      ++count;
+    return count;
+  }
 
   const Range_Iterator& range_end() const { return *range_end_it; }
 

@@ -60,6 +60,8 @@ public:
   ~LZ4_Inflate();
 
   int decompress(const void* in, int in_size, void* out, int out_buffer_size);
+  // Decompresses at least the first target_size bytes, or the whole block if shorter.
+  int decompress_partial(const void* in, int in_size, void* out, int target_size, int out_buffer_size);
 };
 
 
