@@ -198,17 +198,63 @@ void filter_relations_expensive(const Bbox_Filter& filter,
 }
 
 
+bool contains_index_area(const Bbox_Double& bbox, Uint31_Index idx)
+{
+  if (bbox.west > bbox.east || bbox.east - bbox.west >= 180. || idx.val() <= 0xff)
+    return false;
+
+  std::pair< Uint32_Index, Uint32_Index > bounds = calc_bbox_bounds(idx);
+  uint32 south_west = bounds.first.val();
+  uint32 north_east = bounds.second.val() - 1;
+  return bbox.south <= ::lat(south_west, 0u) && ::lat(north_east, 0xffffffffu) <= bbox.north
+      && bbox.west <= ::lon(south_west, 0u) && ::lon(north_east, 0xffffffffu) <= bbox.east;
+}
+
+
+template< typename Skeleton >
+std::map< Uint31_Index, std::vector< Skeleton > > take_inside(
+    const Bbox_Double& bbox, std::map< Uint31_Index, std::vector< Skeleton > >& items)
+{
+  std::map< Uint31_Index, std::vector< Skeleton > > inside;
+  for (auto it = items.begin(); it != items.end(); )
+  {
+    if (contains_index_area(bbox, it->first))
+    {
+      inside[it->first].swap(it->second);
+      it = items.erase(it);
+    }
+    else
+      ++it;
+  }
+  return inside;
+}
+
+
+template< typename Skeleton >
+void put_back(std::map< Uint31_Index, std::vector< Skeleton > >& inside,
+    std::map< Uint31_Index, std::vector< Skeleton > >& items)
+{
+  for (auto it = inside.begin(); it != inside.end(); ++it)
+    items[it->first].swap(it->second);
+}
+
+
 void Bbox_Filter::filter(const Statement& query, Resource_Manager& rman, Set& into) const
 {
   if (!bbox.valid())
     return;
 
   //Process ways
+  std::map< Uint31_Index, std::vector< Way_Skeleton > > ways_inside = take_inside(bbox, into.ways);
   filter_ways_expensive(*this, Way_Geometry_Store(into.ways, query, rman), into.ways);
+  put_back(ways_inside, into.ways);
 
   Request_Context context(&query, rman);
   {
     //Process relations
+    std::map< Uint31_Index, std::vector< Relation_Skeleton > > relations_inside;
+    if (rman.get_desired_timestamp() == NOW)
+      relations_inside = take_inside(bbox, into.relations);
 
     // Retrieve all nodes referred by the relations.
     Timeless< Uint32_Index, Node_Skeleton > node_members
@@ -224,6 +270,7 @@ void Bbox_Filter::filter(const Statement& query, Resource_Manager& rman, Set& in
 
     filter_relations_expensive(*this, node_members_by_id, way_members_by_id,
         Way_Geometry_Store(way_members_.current, query, rman), into.relations);
+    put_back(relations_inside, into.relations);
   }
 
   if (rman.get_desired_timestamp() != NOW)
